@@ -1,6 +1,7 @@
 // 每日 20 分鐘流程：回憶 → 聽 → 跟讀 → 對話 → 收結
 import * as E from './engine.js';
 import * as S from './speech.js';
+import * as G from './grammar.js';
 import { SCENES, FREE, WORDS } from './content.js';
 import { st, save, putCard, putWeak, dropWeak, setAbility, setSession, DEVICE } from './store.js';
 import { requestSync } from './sync.js';
@@ -38,10 +39,11 @@ function lookup(word) {
 const tap = t => String(t).split(/\s+/).flatMap(w => [h('button', { type: 'button', class: 'w', onclick: () => lookup(w) }, w), ' ']);
 
 // ---------- 回答元件：開口、鍵盤咪、打字都得 ----------
-export function answer(box, { auto = st.prefs.autoMic, maxWaitMs = 12000, silenceMs = 1600, maxMs = 30000, self = null, type = modeOf() === 'type', skip = '唔識', replay = null, onHint = null, go = false } = {}) {
+export function answer(box, { auto = st.prefs.autoMic, maxWaitMs = 12000, silenceMs = 1600, maxMs = 30000, self = null, type = modeOf() === 'type', skip = '唔識', replay = null, onHint = null, go = false, pass = null } = {}) {
   return new Promise(done => {
     let cur = null, over = false;
     const finish = r => { if (over) return; over = true; cur?.stop(); box.replaceChildren(); done({ alts: [], text: '', latency: null, dur: 0, mode: 'voice', ...r }); };
+    const passBtn = () => (pass ? h('button', { type: 'button', class: 'link', onclick: () => finish({ silent: true, passed: true }) }, pass) : null);
     const typed = why => {
       const ta = h('textarea', { rows: 2, id: 'ans', lang: 'en', placeholder: type ? '喺度打英文' : '喺度打英文，或者撳鍵盤上面個咪講' });
       const keep = f => () => { f(); ta.focus({ preventScroll: true }); }; // 撳提示、播放都唔會郁你打咗嘅字
@@ -49,7 +51,7 @@ export function answer(box, { auto = st.prefs.autoMic, maxWaitMs = 12000, silenc
       ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ok(); } });
       box.replaceChildren(why ? h('p', { class: 'note' }, why) : '', h('label', { for: 'ans', class: 'sr' }, '你嘅英文答案'), ta,
         h('div', { class: 'row' }, h('button', { class: 'btn main', onclick: ok }, '答'), replay ? hearBtns(replay, ta) : null, type && onHint ? h('button', { class: 'btn', onclick: keep(onHint) }, '提示') : null, type && skip ? h('button', { class: 'link', onclick: () => finish({ silent: true, mode: 'type' }) }, skip) : null, !type && S.canListen() ? h('button', { class: 'link', onclick: () => { st.prefs.input = 'voice'; save(false); voice(true); } }, '用返咪講') : null,
-          self && !type ? h('button', { class: 'link', onclick: selfRate }, '唔打字，自己評') : null));
+          self && !type ? h('button', { class: 'link', onclick: selfRate }, '唔打字，自己評') : null, passBtn()));
       ta.focus({ preventScroll: true }); if (go) replay?.(false);
     };
     // 認字用唔到：錄低自己把聲，同示範對比
@@ -69,7 +71,7 @@ export function answer(box, { auto = st.prefs.autoMic, maxWaitMs = 12000, silenc
     const voice = async click => {
       if (!S.canListen()) return typed('呢個瀏覽器收唔到音認字，可以用鍵盤個咪。電腦用 Edge 或者 Chrome 就得。');
       const live = h('p', { class: 'live en', 'aria-live': 'off' }), mic = h('button', { class: 'mic', 'aria-label': '開咪' }, icon('mic')), txt = h('p', { class: 'soft small' }, '撳一下開口講');
-      const alt = h('div', { class: 'row mid' }, h('button', { class: 'link', onclick: () => { cur?.stop(); cur = null; st.prefs.input = 'type'; save(false); typed(); } }, '打字'), self ? h('button', { class: 'link', onclick: () => { cur?.stop(); cur = null; selfRate(); } }, '自己評') : null);
+      const alt = h('div', { class: 'row mid' }, h('button', { class: 'link', onclick: () => { cur?.stop(); cur = null; st.prefs.input = 'type'; save(false); typed(); } }, '打字'), self ? h('button', { class: 'link', onclick: () => { cur?.stop(); cur = null; selfRate(); } }, '自己評') : null, passBtn());
       box.replaceChildren(live, mic, txt, alt);
       const go = async () => {
         if (cur) { cur.stop(); return; }
@@ -377,7 +379,7 @@ export class Run {
   async talk() {
     const s = this.scene, r1 = this.round;
     await this.title(`${this.typing ? '回覆' : '對話'} · 對手係 ${s.who}`, s.goal, this.typing ? '撳「播放」聽佢講，用自己嘅字打字回覆。漏咗重點，佢會追問。' : r1 > 1 ? '今次提示少咗。講漏重點，佢會追問。' : '睇中文提示，用自己嘅字講。講漏重點，佢會追問。');
-    await this.pass(1);
+    await this.pass(1); await this.mend();
     if (this.typing) return this.extra();
     if (this.left() > 100) { await this.title('同一場，再嚟一次', '今次快啲，冇中文提示', '第二次講通常順好多，呢個就係流暢度。'); await this.pass(2); }
     if (!this.quick) for (const sec of [45, 30]) if (this.left() > sec * 0.7 && !(await this.mono(sec))) break;
@@ -387,6 +389,7 @@ export class Run {
   }
   async pass(no) {
     const s = this.scene, turns = [...s.r]; if (this.round > 1 || no === 2) turns.push(s.t);
+    if (no === 1) this.lines = []; // 你答過嘅句子，傾完先揀錯處
     this.chat = h('ul', { class: 'talk chat' });
     this.put(h('p', { class: 'kicker' }, `${s.who} · ${s.role}`), this.chat);
     const rate = this.rate + (no === 2 ? 0.06 : 0), wait = this.tune.answerMs - (no === 2 ? 2000 : 0), hard = no === 2 || this.round >= 3;
@@ -396,7 +399,7 @@ export class Run {
       if (this.typing) pb.firstChild.append(h('button', { class: 'link', onclick: reveal }, '睇字'));
       else { if (!this.auto) await this.btn('聽佢講'); await this.say(turn.p, { rate }); reveal(); }
       const cue = h('div', { class: 'cuebar' }, hard ? h('button', { class: 'link', onclick: e => { cue.dataset.used = 1; e.target.replaceWith(turn.cue); } }, '要提示') : h('span', {}, h('small', {}, '你要講：'), turn.cue), !hard && this.tune.support === 2 ? h('small', { class: 'en' }, starter(turn.m)) : null);
-      let said = '', miss = turn.pts, first = null, helped = false, tries = 0, ideas = 0;
+      let slips = 0, said = '', miss = turn.pts, first = null, helped = false, tries = 0, ideas = 0;
       const words = fill(turn.m).split(/\s+/), idea = h('small', { class: 'en' }); // 提示：每撳一次畀多三個字，唔會清走你打緊嘅嘢
       const onHint = () => { helped = true; ideas += 3; idea.textContent = `可以咁講：${words.slice(0, ideas).join(' ')}${ideas < words.length ? ' …' : ''}`; if (!idea.isConnected) cue.append(idea); this.body.scrollTop = 1e5; };
       while (tries < 2) {
@@ -412,6 +415,7 @@ export class Run {
         if (a.latency != null && tries === 0) this.m.latency.push(a.latency);
         const fx = a.mode === 'type' ? E.fixTypos(a.text, WORDS, fill(`${turn.m} ${turn.pts.map(p => p.kw).join(' ')}`)) : { text: '', fixed: [] };
         this.bubble('b', a.text, fx.fixed.length ? `串法：${fx.fixed.join('、')}` : ''); said += ' ' + a.alts.join(' ') + ' ' + fx.text; first ??= a.text;
+        if (no === 1) { const errs = G.checkAnswer(a, { job: fill('{job}'), name: fill('{name}') }); slips += errs.length; this.lines.push({ turn, ask: tries ? miss[0].ask : turn.p, text: a.text, mode: a.mode, errs }); }
         miss = E.missingPoints(said, turn.pts, st.profile); tries++;
         if (!miss.length) break;
         if (tries < 2) { this.bubble('', miss[0].ask); if (!this.typing || this.auto) await this.say(miss[0].ask, { rate }); }
@@ -425,14 +429,47 @@ export class Run {
         const id = `m:${s.id}:${i}`; if (!st.cards[id]) putCard({ ...E.newCard(id, { en: turn.m, zh: `${s.title}：${turn.cue}` }, today()), due: today() + 1 });
         this.m.bad.push({ en: fill(turn.m), zh: turn.cue });
       } else if (no === 1 && this.round > 1) dropWeak(key);
-      if (!miss.length && first) this.m.best.push(first);
+      if (!miss.length && first && !slips) this.m.best.push(first);
       save();
       if (no === 1) {
-        const tip = this.bubble('tip', ''); tip.querySelector('.en').append(...tap(fill(turn.m))); tip.firstChild.prepend(h('b', {}, miss.length ? '可以咁講' : '講到重點。對比下自然講法'));
+        const tip = this.bubble('tip', ''); tip.querySelector('.en').append(...tap(fill(turn.m))); tip.firstChild.prepend(h('b', {}, miss.length ? '可以咁講' : slips ? '重點講到，但有句子要執，傾完一齊改' : '講到重點。對比下自然講法'));
         const play = this.replay = slow => S.speak(fill(turn.m), { voice: this.vB, rate: this.rate * (slow ? 0.7 : 1) });
         if (this.auto && miss.length) await play(false);
         await this.btn('繼續', { extra: [hearBtns(play)[0], starBtn(fill(turn.m), `${s.title}：${turn.cue}`)] }); S.stopSpeaking();
       }
+    }
+  }
+  // 傾完先糾錯：揀最重要嘅一至兩個，自己改，再答一次。規則喺 grammar.js，唔使 AI
+  async mend() {
+    const top = G.pickTop(this.lines || [], this.quick ? 1 : 2), who = { job: fill('{job}'), name: fill('{name}') };
+    for (const [k, x] of top.entries()) {
+      const { turn, errs } = x, bits = []; let p = 0;
+      for (const e of errs) { bits.push(x.text.slice(p, e.from), h('span', { class: 'no' }, x.text.slice(e.from, e.to))); p = e.to; }
+      bits.push(x.text.slice(p));
+      const had = E.hitPoints(x.text, turn.pts, st.profile), why = h('div', { class: 'stack mend' }, ...errs.map(e => h('div', { class: 'card' }, h('b', {}, G.KINDS[e.kind].name), h('p', {}, e.why)))), out = h('div', { 'aria-live': 'polite' });
+      this.put(h('p', { class: 'kicker' }, `改正再答 · ${k + 1}／${top.length}`), h('h2', {}, '呢句有個位要執'), h('ul', { class: 'talk chat' }, h('li', {}, h('div', {}, h('span', { class: 'en' }, x.ask))), h('li', { class: 'b' }, h('div', {}, h('span', { class: 'en' }, ...bits)))), why, out);
+      if (x.mode === 'voice') why.append(h('p', { class: 'soft small' }, '呢句係收音認字嘅結果。如果佢聽錯咗，撳「我冇錯」就得。'));
+      const answers = () => errs.map(e => h('p', { class: 'en' }, h('s', { class: 'soft' }, e.wrong), ' → ', h('b', {}, e.fix)));
+      let ok = false, last = null;
+      for (let n = 0; n < 2 && !ok; n++) {
+        const a = await this.ans({ auto: false, maxWaitMs: this.tune.answerMs + 5000, silenceMs: 2000, skip: '睇答案', pass: '我冇錯' });
+        if (a.passed) { last = 'pass'; break; }
+        if (a.silent || a.mode === 'self') break;
+        const left = G.stillWrong(errs, G.checkAnswer(a, who)), lost = had.filter(q => !E.hitPoints(a.text, [q], st.profile).length), short = !had.length && E.tokens(a.text).length < 3;
+        ok = !left.length && !lost.length && !short; last = a.text;
+        out.replaceChildren(h('div', { class: `result ${ok ? 'good' : ''}` }, h('b', {}, ok ? '改啱喇，標記嗰個位冇問題' : left.length ? '呢個位仲未改到' : '改咗，但漏咗原本嘅意思'), h('p', { class: 'en' }, a.text), ...(ok ? [] : left.length ? [h('p', {}, n ? '可以咁改：' : '照住呢個改法，成句再答一次：'), ...answers()] : [h('p', {}, '成句再答一次，唔好淨係答改咗嗰幾個字。')])));
+      }
+      S.stopSpeaking();
+      if (last === 'pass') continue;
+      if (!ok && !out.querySelector('s')) out.replaceChildren(h('div', { class: 'result' }, h('b', {}, '可以咁改'), ...answers()));
+      const m = fill(turn.m), zh = `${this.scene.title}：${turn.cue}`, play = this.replay = slow => S.speak(m, { voice: this.vB, rate: this.rate * (slow ? 0.7 : 1) });
+      out.append(h('div', { class: 'card' }, h('b', {}, '自然講法'), h('p', { class: 'en' }, ...tap(m))));
+      if (!ok) { // 未改到：聽日溫返示範句
+        const id = `m:${this.scene.id}:${this.scene.r.includes(turn) ? this.scene.r.indexOf(turn) : this.scene.r.length}`;
+        if (!st.cards[id]) putCard({ ...E.newCard(id, { en: turn.m, zh }, today()), due: today() + 1 }); this.m.bad.push({ en: m, zh: turn.cue }); save();
+      }
+      out.append(h('p', { class: 'soft small' }, '呢度只係用固定規則捉常見錯，冇標記唔代表成句完全啱。'));
+      await this.btn('繼續', { extra: [hearBtns(play)[0], starBtn(m, zh)] }); S.stopSpeaking();
     }
   }
   // 一口氣講：同一內容，時間越嚟越短

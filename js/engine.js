@@ -171,6 +171,9 @@ export function missingPoints(said, points, profile) {
   return points.filter(p => !keywordRegex(p.kw, profile).test(n));
 }
 
+// 講中咗嘅重點
+export const hitPoints = (said, points, profile) => { const miss = missingPoints(said, points, profile); return points.filter(p => !miss.includes(p)); };
+
 // ---------- 課程解析 ----------
 export function parseContent(src) {
   const scenes = [];
