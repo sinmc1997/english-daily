@@ -5,6 +5,7 @@ import { st, save, reset, exportText, importText, putCard, dropCard, setAbility,
 import * as Sync from './sync.js';
 import { Run, drill, answer, modeOf } from './session.js';
 import { h, mount, toast, icon, chips } from './ui.js';
+import { progressSummary } from './summary.js';
 
 const today = () => E.dayNo();
 const GOAL_THEME = ['work', 'travel', 'work', 'social'];
@@ -170,6 +171,24 @@ function log(ds) {
     h('tbody', {}, ...show.map(([d, x]) => h('tr', {}, h('th', { scope: 'row' }, `${dateOf(d).getUTCMonth() + 1}/${dateOf(d).getUTCDate()}`), c(mins(x)), c(x.listen != null && x.listen + '%'), c(x.dict != null && x.dict + '%'), c(x.talk != null && x.talk + '%'), c(x.shadow != null && x.shadow + '%'), c(sec(x)), c(x.wpm), c(x.ab && 'L' + x.ab.toFixed(1))))))),
     rows.length > 10 ? h('button', { class: 'btn', onclick: e => { logMore = !logMore; e.target.closest('section').replaceWith(log(ds)); } }, logMore ? '收埋' : `睇晒 ${rows.length} 日`) : null);
 }
+// 一段文字畀用戶自己貼去 Claude；撳先計，網站唔會送去任何地方
+function summaryCard() {
+  const ta = h('textarea', { id: 'sum', rows: 12, readonly: '', class: 'sum' }), view = h('details', {}, h('summary', {}, '睇下會複製啲乜'), h('label', { for: 'sum', class: 'sr' }, '進度摘要'), ta);
+  const make = () => (ta.value = progressSummary(st, today(), { scenes: SCENES, words: WORDS, themes: THEMES, pains: PAINS, goals: GOALS }));
+  const copy = async () => {
+    const text = make();
+    try { await navigator.clipboard.writeText(text); } catch {
+      view.open = true; ta.focus(); ta.select();
+      let ok = false; try { ok = document.execCommand('copy'); } catch { /* 舊瀏覽器 */ }
+      if (!ok) return toast('複製唔到，請長按或者用 Ctrl+C 複製下面段字');
+    }
+    toast('已複製，去 Claude 嘅專案對話貼上就得');
+  };
+  view.addEventListener('toggle', () => { if (view.open) make(); });
+  return h('section', { class: 'card' }, h('b', {}, '想 Claude 幫你分析？'), h('p', { class: 'soft small' }, '複製摘要，貼去專案對話，Claude 就會講你嘅強弱項同下一步。貼咗先會用 token，喺呢度睇進度唔使。'),
+    h('div', { class: 'row' }, h('button', { class: 'btn main', onclick: copy }, '複製進度摘要')), view,
+    h('p', { class: 'soft small' }, '摘要冇你個名、職業、自己加嘅句子同同步密碼。'));
+}
 function progress() {
   const t = today(), ds = Object.entries(st.days).map(([d, x]) => [+d, x]).sort((a, b) => a[0] - b[0]), lv = E.levelOf(st.ability), s = E.streak(st.days, t);
   const sum = (a, b) => ds.filter(([d]) => d > a && d <= b).reduce((n, [, x]) => n + mins(x), 0), wk = sum(t - 7, t), prev = sum(t - 14, t - 7);
@@ -178,6 +197,7 @@ function progress() {
   return h('div', { class: 'stack' }, h('h1', {}, '進度'),
     h('div', { class: 'stats four' }, ...[['累積', sum(-1, t), '分鐘'], ['連續', s.n, `日，最長 ${s.best}`], ['已掌握', got, '句'], ['練過情境', Object.keys(st.scenes).length, `／${SCENES.length}`]].map(([a, b, c]) => h('div', {}, h('span', { class: 'soft small' }, a), h('p', {}, h('b', { class: 'num' }, b), ' ', c)))),
     h('p', {}, `最近七日練咗 ${wk} 分鐘`, prev ? `，比之前七日${wk === prev ? '一樣' : wk > prev ? `多 ${wk - prev} 分鐘` : `少 ${prev - wk} 分鐘`}。` : '。'),
+    summaryCard(),
     calendar(),
     ...[['聽力', '%', series(x => x.listen), '答啱幾多條聽力題。'], ['聽寫', '%', series(x => x.dict), '每句打啱幾多個字。'],
       ['對話中重點', '%', series(x => x.talk), '難度會跟你升，所以保持喺 70 至 85% 就啱。'],

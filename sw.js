@@ -1,6 +1,6 @@
 // 有網就攞最新，冇網就用上次存低嘅
 const C = 'english-daily';
-const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icon-192.png', 'js/app.js', 'js/ui.js', 'js/session.js', 'js/speech.js', 'js/store.js', 'js/engine.js', 'js/content.js', 'js/cloud.js', 'js/sync.js', 'js/secp256k1.js', ...[1, 2, 3, 4, 5, 6].map(n => `content/l${n}.js`)];
+const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icon-192.png', 'js/app.js', 'js/ui.js', 'js/session.js', 'js/speech.js', 'js/store.js', 'js/engine.js', 'js/summary.js', 'js/content.js', 'js/cloud.js', 'js/sync.js', 'js/secp256k1.js', ...[1, 2, 3, 4, 5, 6].map(n => `content/l${n}.js`)];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

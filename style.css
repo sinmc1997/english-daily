@@ -82,3 +82,4 @@ a{color:var(--teal)}.problem{background:var(--badbg);border-radius:10px;padding:
 @media (prefers-reduced-motion:reduce){*{transition:none!important}.mic.on::after{animation:none}}
 
 body:has(.run) #toast{bottom:auto;top:96px}
+.sum{font-family:var(--zh);font-size:.9rem;margin-top:10px}details>summary{cursor:pointer}
