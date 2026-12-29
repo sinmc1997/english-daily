@@ -17,10 +17,10 @@ const starter = m => fill(m).split(/\s+/).slice(0, 3).join(' ') + ' …';
 
 // 中文意思：由課程入面搵返
 const zhOf = t => { for (const s of SCENES) { const d = s.d.find(x => fill(x.en) === t); if (d) return d.zh; const c = s.c.find(x => fill(x.ex) === t); if (c) return c.exZh; const r = [...s.r, s.t].find(x => fill(x.m) === t); if (r) return `${s.title}：${r.cue}`; } return ''; };
-const hearBtns = (play, ta) => [['播放', false], ['慢啲', true]].map(([n, slow]) => h('button', { type: 'button', class: 'btn', onclick: () => { play(slow); ta?.focus({ preventScroll: true }); } }, icon('sound'), ' ' + n));
+export const hearBtns = (play, ta) => [['播放', false], ['慢啲', true]].map(([n, slow]) => h('button', { type: 'button', class: 'btn', onclick: () => { play(slow); ta?.focus({ preventScroll: true }); } }, icon('sound'), ' ' + n));
 // 收藏一句入語塊庫，聽日開始溫
 const kept = t => { const c = st.cards['u:' + E.normalize(t).slice(0, 60)]; return !!c && !c.del; };
-function starBtn(t, zh) {
+export function starBtn(t, zh) {
   const b = h('button', { type: 'button', class: 'btn', 'aria-pressed': String(kept(t)), onclick: () => {
     if (!kept(t)) { putCard({ ...E.newCard('u:' + E.normalize(t).slice(0, 60), { en: t, zh: zh || zhOf(t) || '收藏咗嘅句子' }, today() + 1), mine: true }); save(); toast('已收藏，聽日會溫到'); }
     b.textContent = '★ 已收藏'; b.setAttribute('aria-pressed', 'true');
@@ -35,7 +35,7 @@ function lookup(word) {
     h('a', { class: 'btn', target: '_blank', rel: 'noopener noreferrer', href: 'https://dictionary.cambridge.org/dictionary/english-chinese-traditional/' + encodeURIComponent(w.toLowerCase().replace(/’/g, "'")) }, '查中文'), h('button', { class: 'ico', 'aria-label': '閂', onclick: () => box.remove() }, icon('x')));
   document.querySelector('.run')?.append(box);
 }
-const tap = t => String(t).split(/\s+/).flatMap(w => [h('button', { type: 'button', class: 'w', onclick: () => lookup(w) }, w), ' ']);
+export const tap = t => String(t).split(/\s+/).flatMap(w => [h('button', { type: 'button', class: 'w', onclick: () => lookup(w) }, w), ' ']);
 
 // ---------- 回答元件：開口、鍵盤咪、打字都得 ----------
 export function answer(box, { auto = st.prefs.autoMic, maxWaitMs = 12000, silenceMs = 1600, maxMs = 30000, self = null, type = modeOf() === 'type', skip = '唔識', replay = null, onHint = null, go = false } = {}) {

@@ -5,6 +5,8 @@ import { st, save, reset, exportText, importText, putCard, dropCard, setAbility,
 import * as Sync from './sync.js';
 import { Run, drill, answer, modeOf } from './session.js';
 import { h, mount, toast, icon, chips } from './ui.js';
+import { STORIES, pickStory, minutesOf } from './stories.js';
+import { openStory } from './reader.js';
 
 const today = () => E.dayNo();
 const GOAL_THEME = ['work', 'travel', 'work', 'social'];
@@ -15,10 +17,10 @@ let tab = 'today';
 function shell(content) {
   mount(h('div', { class: 'shell' },
     h('nav', { class: 'nav', 'aria-label': '主選單' }, h('span', { class: 'brand' }, '每日英語'),
-      ...TABS.map(([id, name, ic]) => h('button', { class: 'tab', 'aria-current': tab === id ? 'page' : null, onclick: () => go(id) }, icon(ic), h('span', {}, name)))),
+      ...TABS.map(([id, name, ic]) => h('button', { class: 'tab', 'aria-current': (tab === 'stories' ? 'today' : tab) === id ? 'page' : null, onclick: () => go(id) }, icon(ic), h('span', {}, name)))),
     h('main', { class: 'page' }, content)));
 }
-const PAGES = { today: () => home(), bank: () => bank(), weak: () => weak(), progress: () => progress(), settings: () => settings() };
+const PAGES = { today: () => home(), bank: () => bank(), weak: () => weak(), progress: () => progress(), settings: () => settings(), stories: () => stories() };
 export function go(id) {
   S.stopSpeaking(); tab = id;
   if (!st.profile) return onboarding();
@@ -68,6 +70,7 @@ function home() {
       ses ? h('button', { class: 'btn onhero', onclick: () => { setSession(null); save(); go('today'); } }, '由頭嚟過')
         : h('button', { class: 'btn onhero', onclick: () => start(true) }, '今日好趕，做 5 分鐘')),
     h('section', { class: 'card' }, h('b', {}, '點樣練'), chips(MODES, modeOf(), v => { st.profile = { ...st.profile, mode: v, at: Date.now() }; setSession(null); save(); go('today'); }), h('p', { class: 'soft small' }, modeOf() === 'type' ? '唔使開口：聽對話、聽寫、打字回覆。' : '有跟讀同開口對話，要用咪。')),
+    storyCard(),
     weekDots(),
     s.freeze ? h('p', { class: 'soft small' }, `有 ${s.freeze} 張補假：漏一日都唔會斷連續。`) : null,
     h('section', { class: 'card' }, h('div', { class: 'row between' }, h('b', {}, `L${lv} ${E.LEVELS[lv].name}`), h('span', { class: 'soft' }, lv < 6 ? `去 L${lv + 1} ${Math.floor((st.ability - lv) * 100)}%` : '最高級')),
@@ -76,6 +79,20 @@ function home() {
 }
 
 const MODES = [['type', '聽＋打字'], ['speak', '加埋開口講']];
+
+// ---------- 短文同長聽力 ----------
+const KIND = { read: '短文', listen: '長聽力' };
+const storyInfo = s => `L${s.lv} · ${KIND[s.kind]} · 約 ${minutesOf(s)} 分鐘`;
+function storyCard() {
+  const s = pickStory(STORIES, st.stories, st.ability);
+  return s && h('section', { class: 'card' }, h('p', { class: 'kicker' }, `加餸 · ${storyInfo(s)}`), h('b', {}, s.title), h('p', { class: 'soft small' }, `${s.about}。唔使開口。`),
+    h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => openStory(s, () => go('today')) }, st.stories[s.id] ? '再做一次' : '開始'), h('button', { class: 'link', onclick: () => go('stories') }, `睇晒 ${STORIES.length} 篇`)));
+}
+function stories() {
+  return h('div', { class: 'stack' }, h('div', {}, h('button', { class: 'link', onclick: () => go('today') }, '返今日')), h('h1', {}, '短文同長聽力'), h('p', { class: 'soft' }, '用返學過嘅語塊，睇長啲、聽長啲。全部用揀嘅，唔使開口。'),
+    ...[...new Set(STORIES.map(s => s.lv))].map(lv => h('section', { class: 'card' }, h('b', {}, `L${lv} ${E.LEVELS[lv].name}`), h('ul', { class: 'list' }, ...STORIES.filter(s => s.lv === lv).map(s => { const d = st.stories[s.id];
+      return h('li', {}, h('div', { class: 'grow' }, h('p', {}, s.title), h('p', { class: 'soft small' }, `${KIND[s.kind]} · 約 ${minutesOf(s)} 分鐘 · ${s.about}`)), d ? h('span', { class: 'tag' }, `最好 ${Math.round(d.best * 100)}%`) : null, h('button', { class: 'btn', 'aria-label': `${d ? '再做' : '開始'}：${s.title}`, onclick: () => openStory(s, () => go('stories')) }, d ? '再做' : '開始')); })))));
+}
 
 // ---------- 語塊庫 ----------
 let bankFilter = 'all';

@@ -391,6 +391,7 @@ export function mergeState(a, b) {
     profile: newest(a.profile, b.profile, 'at') || null,
     cards: mix(a.cards, b.cards, (x, y) => newest(x, y, 't', 'last', 'reps')),
     scenes: mix(a.scenes, b.scenes, (x, y) => newest(x, y, 'round', 'last')),
+    stories: mix(a.stories, b.stories, (x, y) => ({ ...newest(x, y, 'n', 't'), best: Math.max(x.best || 0, y.best || 0) })),
     days: Object.fromEntries(Object.entries(mix(a.days, b.days, mergeDay)).map(([k, d]) => [k, mergeDay(d, d)])),
     weak: mix(a.weak, b.weak, (x, y) => newest(x, y, 't', 'last', 'n')),
   };

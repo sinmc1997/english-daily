@@ -82,3 +82,6 @@ a{color:var(--teal)}.problem{background:var(--badbg);border-radius:10px;padding:
 @media (prefers-reduced-motion:reduce){*{transition:none!important}.mic.on::after{animation:none}}
 
 body:has(.run) #toast{bottom:auto;top:96px}
+
+/* 短文同長聽力 */
+.para{display:flex;flex-direction:column;align-items:flex-start}.para .en{font-size:1.2rem;line-height:1.75}.para .link{padding:6px 0;font-size:.9rem}.run header .bar{margin-top:4px}.talk button.mark{outline:2px solid var(--sun)}
