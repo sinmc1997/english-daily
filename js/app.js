@@ -248,6 +248,7 @@ function settings() {
     h('section', { class: 'card stack' }, h('b', {}, '聲音'),
       !S.goodVoices() ? h('p', { class: 'note' }, '呢個瀏覽器把聲比較機械。用 Microsoft Edge 開，會有自然好多嘅真人聲，一樣免費。') : null,
       h('div', {}, h('label', { for: 'vo' }, '英文聲'), sel), h('div', {}, h('label', { for: 'sp' }, '語速（慢 ← → 快），系統本身會跟程度調'), spd),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.prefs.autoPlay, onchange: e => { st.prefs.autoPlay = e.target.checked; save(false); } }), '一入題就自動播語音'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.prefs.autoMic, onchange: e => { st.prefs.autoMic = e.target.checked; save(false); } }), '對方講完自動開咪')),
     h('section', { class: 'card stack' }, h('b', {}, '備份'), h('p', { class: 'soft small' }, '想自己留一份就匯出。匯入會同而家嘅紀錄合併，唔會冚咗。'),
       h('div', { class: 'row' }, h('button', { class: 'btn', onclick: out }, '匯出紀錄'), h('label', { class: 'btn', for: 'imp' }, '匯入紀錄'), file)),

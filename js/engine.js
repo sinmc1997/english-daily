@@ -113,10 +113,10 @@ function oneOff(a, b) {
   const x = a.slice(i), y = b.slice(i);
   return x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1) || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
 }
-export const isTypo = (w, typed, known) => !!typed && w.length >= 4 && !known.has(typed) && !/\d/.test(typed) && oneOff(w, typed);
+export const isTypo = (w, typed, known) => !!typed && w.length >= 4 && !known.has(typed) && !/\d/.test(typed) && !(/[sdt]$/.test(w) && w.slice(0, -1) === typed) && oneOff(w, typed);
 // 將串錯嘅字改返，先至睇講冇講到重點；fixed 係改咗邊啲
 export function fixTypos(text, known, vocab) {
-  const list = [...new Set(tokens(vocab.replace(/[*/#]/g, ' ')))], fixed = [];
+  const list = [...new Set((vocab.toLowerCase().match(/[a-z'’]+/g) || []).map(w => w.replace(/['’]/g, '')))], fixed = [];
   const out = String(text).replace(/[A-Za-z'’]{3,}/g, w => { const n = w.toLowerCase().replace(/['’]/g, ''); if (known.has(n)) return w; const hit = list.find(v => isTypo(v, n, known)); if (hit) fixed.push(hit); return hit || w; });
   return { text: out, fixed };
 }
@@ -125,6 +125,8 @@ export function skeleton(t, support) {
   const ws = String(t).split(/\s+/).filter(w => /[a-z0-9]/i.test(w));
   return support ? ws.map(w => { const c = w.replace(/[^a-z0-9]/gi, ''); return (support > 1 ? c[0] : '_') + '_'.repeat(c.length - 1); }).join(' ') : `${ws.length} 個字`;
 }
+// 填空行：啱咗嘅字留低，提示過嘅字現出嚟，其餘係空格
+export const bones = (show, shown, support) => show.map((w, i) => w.ok ? { text: w.t, state: 'ok' } : shown.has(i) ? { text: w.t, state: 'hint' } : { text: support ? skeleton(w.t, support) : '____', state: 'gap' });
 // 兩句中文似唔似（0–1），揀錯選項用
 export function alike(a, b) {
   const g = s => { const t = s.replace(/[^\p{L}\p{N}]/gu, ''), o = new Set(); for (let i = 0; i < t.length - 1; i++) o.add(t.slice(i, i + 2)); return o; };

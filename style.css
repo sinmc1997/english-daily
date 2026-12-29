@@ -61,7 +61,7 @@ a{color:var(--teal)}.problem{background:var(--badbg);border-radius:10px;padding:
 .seg::before{content:"";position:absolute;left:0;right:0;top:8px;height:2px;background:var(--line)}.seg i{position:absolute;left:0;top:6px;height:6px;background:var(--sun)}.seg span{position:absolute;top:16px;left:0;right:0;text-align:center;font-size:.8rem;color:var(--soft);white-space:nowrap;overflow:hidden}.seg.now span{color:var(--ink);font-weight:700}
 .body{flex:1;overflow-y:auto;padding:22px 18px;display:flex;flex-direction:column;gap:14px}.body>*{flex:none}
 .foot{padding:12px 18px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px;align-items:stretch;border-top:1px solid var(--line);min-height:84px;background:var(--bg)}
-.acts{display:flex;gap:10px}.acts .btn{min-height:52px}.acts .main{flex:1}
+.acts{display:flex;gap:10px;flex-wrap:wrap}.acts .btn{min-height:52px}.acts .main{flex:1 1 130px}
 .intro{margin:auto 0;display:flex;flex-direction:column;gap:10px}.intro h2{font-size:1.7rem}
 .cue{font-size:1.45rem;line-height:1.5;font-weight:600}
 .mic{align-self:center;margin:0 auto;width:76px;height:76px;border-radius:50%;border:0;background:var(--teal);color:var(--on);display:grid;place-items:center;cursor:pointer;position:relative}.mic .icon svg{width:32px;height:32px}
@@ -74,9 +74,11 @@ a{color:var(--teal)}.problem{background:var(--badbg);border-radius:10px;padding:
 .duo{display:flex;gap:16px;justify-content:center;padding:20px 0}.who{width:112px;height:112px;border-radius:50%;background:var(--card);border:3px solid var(--line);display:grid;place-items:center;text-align:center;padding:8px;font-weight:600}.who.on{border-color:var(--sun);background:var(--sun);color:#2a1e00}
 .talk{display:flex;flex-direction:column;gap:10px}.talk li{max-width:88%}.talk li.b{align-self:flex-end}.talk button,.chat li>div{display:block;width:100%;text-align:left;background:var(--card);border:0;border-radius:4px 16px 16px;padding:11px 14px;cursor:pointer}.chat li>div{cursor:default}.talk li.b button,.chat li.b>div{background:var(--good);border-radius:16px 4px 16px 16px}
 .talk .en{font-size:1.1rem}.talk small{display:block;color:var(--soft);font-size:.88rem}.chat li.tip{max-width:100%}.chat li.tip>div{background:none;border:1px dashed var(--teal);border-radius:12px}.tip b{display:block;font-size:.88rem;color:var(--teal)}
-.bones{letter-spacing:.06em;color:var(--soft)}.cuebar{border-left:4px solid var(--sun);padding:4px 12px;font-weight:600;display:flex;flex-direction:column}.cuebar small{color:var(--soft);font-weight:400}
+.bones{letter-spacing:.06em;color:var(--soft)}.bones .ok{color:var(--teal)}.bones .hint{color:var(--ink);border-bottom:3px solid var(--sun)}.w,.talk .w{display:inline;width:auto;min-height:0;border-radius:0;box-shadow:none;text-align:inherit;font-size:inherit;background:none;border:0;padding:0;cursor:pointer;color:inherit;text-decoration:inherit;font-family:inherit}.w:hover{color:var(--teal)}.look{position:sticky;bottom:0;display:flex;align-items:center;gap:10px;padding:10px 18px calc(10px + env(safe-area-inset-bottom));background:var(--card);border-top:2px solid var(--teal);z-index:6}.look b{flex:1;font-size:1.25rem;overflow-wrap:anywhere}.look .btn{text-decoration:none}.chat .link{display:inline;width:auto;padding:4px 0 0;background:none}[hidden]{display:none!important}.cuebar{border-left:4px solid var(--sun);padding:4px 12px;font-weight:600;display:flex;flex-direction:column}.cuebar small{color:var(--soft);font-weight:400}
 .kara span{transition:color .1s}.kara .lit{color:var(--teal)}.kara.hide span{color:transparent;background:var(--line);border-radius:6px;user-select:none}
 .plain li{padding:6px 0 6px 16px;border-left:3px solid var(--line)}
 .unlock{background:var(--deep);color:#f1f8f7;border-radius:20px;padding:24px}.unlock .kicker{color:var(--sun)}
 #toast{position:fixed;left:50%;bottom:92px;transform:translate(-50%,20px);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:12px;opacity:0;pointer-events:none;transition:.2s;z-index:9;max-width:90vw}#toast.show{opacity:1;transform:translate(-50%,0)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}.mic.on::after{animation:none}}
+
+body:has(.run) #toast{bottom:auto;top:96px}
