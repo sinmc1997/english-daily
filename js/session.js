@@ -2,7 +2,8 @@
 import * as E from './engine.js';
 import * as S from './speech.js';
 import { SCENES, FREE } from './content.js';
-import { st, save } from './store.js';
+import { st, save, putCard, putWeak, dropWeak, setAbility, setSession, DEVICE } from './store.js';
+import { requestSync } from './sync.js';
 import { h, mount, toast, icon } from './ui.js';
 
 const STOP = Symbol('離開');
@@ -74,11 +75,11 @@ export function diffLine(r) {
 }
 function noteMiss(r, sentence) {
   for (const w of r.words) {
-    const hit = Object.keys(st.weak).find(k => k.startsWith('s:') && k.endsWith(':' + w.w));
-    if (w.ok) { if (hit && --st.weak[hit].n <= 0) delete st.weak[hit]; continue; }
+    const hit = Object.keys(st.weak).find(k => k.startsWith('s:') && k.endsWith(':' + w.w) && st.weak[k].n > 0);
+    if (w.ok) { if (hit) { const x = st.weak[hit]; if (x.n > 1) putWeak(hit, { ...x, n: x.n - 1 }); else dropWeak(hit); } continue; }
     if (/^\d+$/.test(w.w)) continue;
     const kind = E.missKind(w.w, w.heard), k = `s:${kind}:${w.w}`, o = st.weak[k];
-    st.weak[k] = { kind, w: w.w, heard: w.heard, n: Math.min(9, (o?.n || 0) + 1), ex: sentence, last: today() };
+    putWeak(k, { kind, w: w.w, heard: w.heard, n: Math.min(9, (o?.n || 0) + 1), ex: sentence, last: today() });
   }
 }
 
@@ -90,7 +91,7 @@ export class Run {
     this.budget = E.plan(st.profile.pains, this.quick);
     this.stages = E.STAGES.filter(s => this.budget[s] > 0);
     this.total = this.stages.reduce((n, s) => n + this.budget[s] * 60, 0);
-    this.elapsed = resume?.elapsed || 0; this.idx = resume?.idx || 0;
+    this.elapsed = resume?.elapsed || 0; this.counted = resume?.counted || 0; this.idx = resume?.idx || 0;
     this.m = resume?.m || { recall: [], listen: [], shadow: [], talk: [], latency: [], wpm: [], best: [], bad: [] };
     this.tune = E.tuning(st.ability, st.perf);
     this.alive = true; this.paused = false;
@@ -106,7 +107,7 @@ export class Run {
   ans(o) { this.bottom(); return this.w(answer(this.foot, { maxWaitMs: this.tune.answerMs, ...o })); }
   btn(name, o = {}) { return this.w(new Promise(r => { const b = h('button', { class: `btn main ${o.cls || ''}`, onclick: () => { this.foot.replaceChildren(); r(true); } }, name); this.foot.replaceChildren(h('div', { class: 'acts' }, ...(o.extra || []), b)); b.focus({ preventScroll: true }); this.bottom(); })); }
   put(...kids) { this.body.replaceChildren(...kids.flat().filter(Boolean)); this.body.scrollTop = 0; }
-  snap() { st.session = { date: today(), scene: this.scene.id, round: this.round, isNew: this.isNew, quick: this.quick, idx: this.idx, elapsed: this.elapsed, total: this.total, m: this.m }; save(); }
+  snap() { setSession({ date: today(), scene: this.scene.id, round: this.round, isNew: this.isNew, quick: this.quick, idx: this.idx, elapsed: this.elapsed, counted: this.counted, total: this.total, m: this.m }); save(); }
 
   frame() {
     this.clock = h('span', { class: 'clock', role: 'timer' });
@@ -127,9 +128,10 @@ export class Run {
   }
   quit() { this.alive = false; clearInterval(this.timer); S.stopSpeaking(); if (!this.saved) { this.minutes(); this.snap(); } this.exit(); }
   minutes(extra = {}) {
-    const t = today(), d = st.days[t] || { min: 0, done: false }, add = (this.elapsed - (this.counted || st.session?.counted || 0)) / 60;
+    const t = today(), d = st.days[t] || { min: 0, done: false }, add = (this.elapsed - this.counted) / 60;
     this.counted = this.elapsed;
-    st.days[t] = { ...d, ...extra, min: +(d.min + Math.max(0, add)).toFixed(1) };
+    const by = { ...(d.by || (d.min ? { old: d.min } : {})) }; by[DEVICE] = +((by[DEVICE] || 0) + Math.max(0, add)).toFixed(2);
+    st.days[t] = { ...d, ...extra, by, t: Date.now() }; st.days[t].min = E.dayMin(st.days[t]);
     if (st.days[t].min >= 5) st.days[t].done = true; // 做夠五分鐘就算一日
   }
   async start() {
@@ -158,7 +160,7 @@ export class Run {
         await this.say(c.ex); await this.say(c.ex, { rate: this.rate * 0.85 });
         const r = await this.speakLine(c.ex, { peek: true });
         this.m.recall.push(r.score);
-        st.cards[id] = { ...E.newCard(id, { ...c }, t), due: t + 1 }; save();
+        putCard({ ...E.newCard(id, { ...c }, t), due: t + 1 }); save();
       }
     } else if (!due.length) {
       for (const [k, c] of this.scene.c.entries()) { if (this.elapsed >= stop) break; const id = `${this.scene.id}:${k}`; await this.card(st.cards[id] || E.newCard(id, { ...c }, t), `重溫 · ${k + 1}／4`); }
@@ -171,7 +173,7 @@ export class Run {
     const core = E.normalize((c.ex ? c.en : '').replace(/\.\.\.|\+.*$/g, ' ').replace(/[^\x00-\x7f]/g, ''));
     let score = r.score; if (core && !r.skipped && ` ${E.normalize(r.text)} `.includes(` ${core} `)) score = Math.max(score, 0.75);
     this.m.recall.push(score);
-    st.cards[c.id] = E.review(c, E.gradeFrom(score, r.latency, r.helped), today()); save();
+    putCard(E.review(c, E.gradeFrom(score, r.latency, r.helped), today())); save();
   }
   // 講一句、即刻對返；peek=睇住字讀
   async speakLine(target, { hint, peek, again = true } = {}) {
@@ -226,7 +228,7 @@ export class Run {
   // ---- 3 跟讀 ----
   async shadow(list) {
     const t = today();
-    const weakEx = Object.values(st.weak).filter(w => w.kind !== 'point' && w.last < t).sort((a, b) => b.n - a.n).slice(0, 2).map(w => w.ex);
+    const weakEx = Object.values(st.weak).filter(w => w.n > 0 && w.kind !== 'point' && w.last < t).sort((a, b) => b.n - a.n).slice(0, 2).map(w => w.ex);
     const lines = list || [...new Set([...weakEx, ...this.scene.d.filter(l => l.by === 'B').map(l => l.en), ...this.scene.r.map(r => r.m)].map(fill))];
     await this.title('跟讀', '第一次同佢一齊讀，第二次遮住字自己讀', '跟住佢嘅高低同停頓，唔好逐個字咬。');
     for (const [i, line] of lines.entries()) {
@@ -290,10 +292,10 @@ export class Run {
       this.m.talk.push(score);
       const key = `p:${s.id}:${i}`;
       if (miss.length) {
-        st.weak[key] = { kind: 'point', w: `${s.title}：${turn.cue}`, ex: fill(turn.m), n: (st.weak[key]?.n || 0) + 1, last: today() };
-        const id = `m:${s.id}:${i}`; st.cards[id] ||= { ...E.newCard(id, { en: turn.m, zh: `${s.title}：${turn.cue}` }, today()), due: today() + 1 };
+        putWeak(key, { kind: 'point', w: `${s.title}：${turn.cue}`, ex: fill(turn.m), n: (st.weak[key]?.n || 0) + 1, last: today() });
+        const id = `m:${s.id}:${i}`; if (!st.cards[id]) putCard({ ...E.newCard(id, { en: turn.m, zh: `${s.title}：${turn.cue}` }, today()), due: today() + 1 });
         this.m.bad.push({ en: fill(turn.m), zh: turn.cue });
-      } else if (no === 1 && this.round > 1) delete st.weak[key];
+      } else if (no === 1 && this.round > 1) dropWeak(key);
       if (!miss.length && first) this.m.best.push(first);
       save();
       if (no === 1) {
@@ -321,15 +323,16 @@ export class Run {
   async wrap() {
     const t = today(), m = this.m, perf = E.dayPerf(m), avg = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
     const before = E.levelOf(st.ability), firstToday = !st.days[t]?.rated, mid = a => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)];
-    if (perf != null && firstToday) { st.ability = E.adjustAbility(st.ability, perf); st.perf = [...st.perf, +perf.toFixed(3)].slice(-14); }
+    setAbility(perf != null && firstToday ? E.adjustAbility(st.ability, perf) : st.ability, { perf: perf != null && firstToday ? [...st.perf, +perf.toFixed(3)].slice(-14) : st.perf, lastWasNew: this.isNew });
+    const p100 = a => (a.length ? Math.round(avg(a) * 100) : null), keep = Object.fromEntries(Object.entries({ talk: p100(m.talk), shadow: p100(m.shadow), listen: p100(m.listen) }).filter(x => x[1] != null));
     const lat = m.latency.length ? mid(m.latency) : null, wpm = m.wpm.length ? Math.max(...m.wpm) : null;
-    this.minutes({ done: true, rated: true, ...(perf != null ? { perf: +perf.toFixed(2) } : {}), ...(lat ? { lat } : {}), ...(wpm ? { wpm } : {}) });
+    this.minutes({ done: true, rated: true, ab: +st.ability.toFixed(2), ...keep, sc: [...new Set([...(st.days[t]?.sc || []), this.scene.id])].sort(), ...(perf != null ? { perf: +perf.toFixed(2) } : {}), ...(lat ? { lat } : {}), ...(wpm ? { wpm } : {}) });
     st.scenes[this.scene.id] = { round: this.round, last: t, score: +(avg(m.talk) ?? 0.5).toFixed(2) };
-    st.lastWasNew = this.isNew; st.session = null; this.saved = true;
+    setSession(null); this.saved = true;
     const lv = E.levelOf(st.ability), up = lv > (st.topLevel || 1); if (up) st.topLevel = lv; save();
     const s = E.streak(st.days, t), pct = x => (x == null ? '—' : Math.round(x * 100) + '%');
     const zh = h('input', { id: 'wz', placeholder: '中文意思', maxlength: 120 }), en = h('input', { id: 'we', placeholder: '英文點講（問到或者查到先填）', maxlength: 160, lang: 'en' });
-    const add = h('button', { class: 'btn', onclick: () => { if (!zh.value.trim() || !E.tokens(en.value).length) return toast('中文同英文都要填'); const id = 'u:' + E.normalize(en.value).slice(0, 60); st.cards[id] ||= { ...E.newCard(id, { en: en.value.trim(), zh: zh.value.trim() }, t + 1), mine: true }; save(); zh.value = en.value = ''; toast('聽日會溫到'); } }, '加入語塊庫');
+    const add = h('button', { class: 'btn', onclick: () => { if (!zh.value.trim() || !E.tokens(en.value).length) return toast('中文同英文都要填'); const id = 'u:' + E.normalize(en.value).slice(0, 60); if (!st.cards[id] || st.cards[id].del) putCard({ ...E.newCard(id, { en: en.value.trim(), zh: zh.value.trim() }, t + 1), mine: true }); save(); zh.value = en.value = ''; toast('聽日會溫到'); } }, '加入語塊庫');
     const bad = [...new Map(m.bad.map(b => [b.en, b])).values()].slice(0, 3);
     this.put(h('div', { class: 'stack' },
       up ? h('div', { class: 'unlock' }, h('p', { class: 'kicker' }, '解鎖新能力'), h('h2', {}, `L${lv} ${E.LEVELS[lv].name}`), h('p', {}, `開始練：${E.LEVELS[lv].can}`)) : h('h2', {}, `做完喇，連續 ${s.n} 日`),
@@ -337,8 +340,9 @@ export class Run {
       h('p', { class: 'soft small' }, !firstToday ? '今日已經計過程度，今次當加操。' : lv < before ? `調低少少去 L${lv}，等你練返順先。` : perf == null ? '' : perf > 0.82 ? '做得順，聽日會難少少。' : perf < 0.68 ? '今日偏難，聽日會多啲提示、講慢啲。' : '難度啱啱好，保持。'),
       bad.length ? h('section', { class: 'card' }, h('b', {}, '聽日會再溫呢幾句'), h('ul', { class: 'list flat' }, ...bad.map(b => h('li', {}, h('div', { class: 'grow' }, h('p', { class: 'en' }, b.en), b.zh ? h('p', { class: 'soft small' }, b.zh) : null))))) : null,
       this.quick ? null : h('section', { class: 'card' }, h('b', {}, '今日有冇句嘢想講但講唔出？'), h('label', { for: 'wz' }, '中文'), zh, h('label', { for: 'we' }, '英文'), en, add)));
-    for (const b of bad) if (!b.zh) { const id = 'x:' + E.normalize(b.en).slice(0, 60), l = SCENES.flatMap(x => x.d).find(d => fill(d.en) === b.en); if (l) st.cards[id] ||= { ...E.newCard(id, { en: l.en, zh: l.zh }, t), due: t + 1 }; }
+    for (const b of bad) if (!b.zh) { const id = 'x:' + E.normalize(b.en).slice(0, 60), l = SCENES.flatMap(x => x.d).find(d => fill(d.en) === b.en); if (l && !st.cards[id]) putCard({ ...E.newCard(id, { en: l.en, zh: l.zh }, t), due: t + 1 }); }
     save();
+    requestSync(0);
     await this.btn('收工');
   }
 }

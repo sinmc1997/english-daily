@@ -321,14 +321,36 @@ export function placementNext(log, start = 2) {
 }
 
 // ---------- 兩部機合併紀錄 ----------
+// 規則：同一樣嘢以最新改動為準（t = 毫秒時間）；每日分鐘按部機分開記再加埋；刪除留低記號，唔會翻生。
+// 次序調轉、重複合併，結果都一樣（測試有核對）。
+export function canon(v) {
+  if (Array.isArray(v)) return `[${v.map(x => canon(x === undefined ? null : x)).join()}]`;
+  if (v && typeof v === 'object') return `{${Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join()}}`;
+  return JSON.stringify(v);
+}
+function newest(x, y, ...keys) {
+  if (x == null) return y; if (y == null) return x;
+  for (const k of keys) { const a = x[k] ?? -1, b = y[k] ?? -1; if (a !== b) return b > a ? y : x; }
+  return canon(y) > canon(x) ? y : x;
+}
+const mix = (x, y, pick) => { const o = { ...x }; for (const k in y || {}) o[k] = k in o ? pick(o[k], y[k]) : y[k]; return o; };
+export const dayMin = d => +Object.values(d.by || { old: d.min || 0 }).reduce((a, b) => a + b, 0).toFixed(1);
+function mergeDay(x, y) {
+  const by = mix(x.by || { old: x.min || 0 }, y.by || { old: y.min || 0 }, Math.max), o = { ...newest(x, y, 't', 'min'), by };
+  if (x.done || y.done) o.done = true; if (x.rated || y.rated) o.rated = true;
+  const sc = [...new Set([...(x.sc || []), ...(y.sc || [])])].sort(); if (sc.length) o.sc = sc;
+  o.min = dayMin(o); return o;
+}
 export function mergeState(a, b) {
-  const newer = (x, y) => ((y?.at || 0) > (x?.at || 0) ? y : x);
-  const out = { ...a, ...(((b.at || 0) > (a.at || 0)) ? { ability: b.ability, perf: b.perf, lastWasNew: b.lastWasNew, topLevel: Math.max(a.topLevel || 1, b.topLevel || 1), at: b.at } : { topLevel: Math.max(a.topLevel || 1, b.topLevel || 1) }) };
-  out.profile = newer(a.profile, b.profile);
-  const mix = (x = {}, y = {}, pick) => { const o = { ...x }; for (const k in y) o[k] = k in o ? pick(o[k], y[k]) : y[k]; return o; };
-  out.cards = mix(a.cards, b.cards, (x, y) => ((y.last ?? -1) > (x.last ?? -1) || ((y.last ?? -1) === (x.last ?? -1) && y.reps > x.reps) ? y : x));
-  out.scenes = mix(a.scenes, b.scenes, (x, y) => (y.round > x.round || (y.round === x.round && y.last > x.last) ? y : x));
-  out.days = mix(a.days, b.days, (x, y) => ({ ...(y.min > x.min ? y : x), min: Math.max(x.min, y.min), done: x.done || y.done }));
-  out.weak = mix(a.weak, b.weak, (x, y) => (y.last > x.last || (y.last === x.last && y.n > x.n) ? y : x));
-  return out;
+  const top = newest({ t: a.abAt || 0, ability: a.ability, perf: a.perf, lastWasNew: a.lastWasNew }, { t: b.abAt || 0, ability: b.ability, perf: b.perf, lastWasNew: b.lastWasNew }, 't');
+  const ses = newest({ t: a.sesAt || 0, s: a.session || null }, { t: b.sesAt || 0, s: b.session || null }, 't');
+  return {
+    v: 1, abAt: top.t, ability: top.ability, perf: top.perf || [], lastWasNew: !!top.lastWasNew,
+    topLevel: Math.max(a.topLevel || 1, b.topLevel || 1), sesAt: ses.t, session: ses.s,
+    profile: newest(a.profile, b.profile, 'at') || null,
+    cards: mix(a.cards, b.cards, (x, y) => newest(x, y, 't', 'last', 'reps')),
+    scenes: mix(a.scenes, b.scenes, (x, y) => newest(x, y, 'round', 'last')),
+    days: Object.fromEntries(Object.entries(mix(a.days, b.days, mergeDay)).map(([k, d]) => [k, mergeDay(d, d)])),
+    weak: mix(a.weak, b.weak, (x, y) => newest(x, y, 't', 'last', 'n')),
+  };
 }
