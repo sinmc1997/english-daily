@@ -34,7 +34,7 @@ b{font-weight:650}button,input,select,textarea{font:inherit;color:inherit}
 .dot i{width:34px;height:34px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-style:normal;font-size:.85rem}.dot.on i{background:var(--teal);border-color:var(--teal);color:var(--on)}.dot.fz i{background:var(--sun);border-color:var(--sun);color:#2a1e00}.dot.now span{color:var(--ink);font-weight:700}
 .bar{height:8px;border-radius:8px;background:var(--bg);overflow:hidden}.bar i{display:block;height:100%;background:var(--teal);border-radius:8px}
 label,.lab{display:block;font-size:.92rem;color:var(--soft);margin-bottom:4px}
-input:not([type]),input[type=password],select,textarea{width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+input:not([type]),input[type=text],select,textarea{width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
 textarea{font-family:var(--en);font-size:1.1rem;resize:vertical}input[type=range]{width:100%;accent-color:var(--teal)}
 label.btn{color:inherit;font-size:1rem;margin:0}.check{display:flex;gap:10px;align-items:center;color:var(--ink);font-size:1rem}.check input{width:20px;height:20px;accent-color:var(--teal)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}.chip{border:1px solid var(--line);background:var(--card);border-radius:99px;padding:9px 15px;cursor:pointer}.chip[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:var(--on)}
@@ -47,8 +47,7 @@ label.btn{color:inherit;font-size:1rem;margin:0}.check{display:flex;gap:10px;ali
 .huge{font-size:5rem;line-height:1;font-weight:700;color:var(--teal)}
 /* 同步同紀錄 */
 .syncline{background:none;border:0;color:var(--soft);font-size:.9rem;padding:8px;cursor:pointer;align-self:center}.syncline.bad,.no2{color:var(--bad)}
-a{color:var(--teal)}.problem{background:var(--badbg);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}.problem b{color:var(--bad)}.steps{list-style:decimal;padding-left:1.3em;display:flex;flex-direction:column;gap:8px}summary{cursor:pointer;color:var(--teal);padding:8px 0}details[open]{display:flex;flex-direction:column;gap:10px}
-.qr{background:#fff;border-radius:12px;overflow:hidden}.qr svg{display:block;fill:#000}
+a{color:var(--teal)}.problem{background:var(--badbg);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere;margin:0}.steps{list-style:decimal;padding-left:1.3em;display:flex;flex-direction:column;gap:8px}summary{cursor:pointer;color:var(--teal);padding:8px 0}details[open]{display:flex;flex-direction:column;gap:10px}
 .stats.four{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
 .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center}.day{border:0;border-radius:9px;min-height:46px;padding:4px 0;cursor:pointer;background:var(--bg);color:var(--ink);line-height:1.25;font-variant-numeric:tabular-nums}.day small{display:block;font-size:.75rem;min-height:1.25em}
 .day.l1{background:color-mix(in srgb,var(--teal) 20%,var(--card))}.day.l2{background:color-mix(in srgb,var(--teal) 45%,var(--card))}.day.l3{background:var(--teal);color:var(--on)}.day.now{font-weight:700}.day[aria-pressed=true]{outline:3px solid var(--sun);outline-offset:-1px}.day:disabled,.ico:disabled{opacity:.4;cursor:default}.cal+.small{margin-top:4px}

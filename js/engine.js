@@ -118,6 +118,7 @@ export function missKind(w, heard) {
 
 // ---------- 對話重點判斷（唔使 AI） ----------
 export function fill(text, profile = {}) {
+  if (/^[aeiou]/i.test(profile.job || '')) text = String(text).replaceAll('a {job}', 'an {job}');
   return String(text).replaceAll('{name}', profile.name || 'Kit').replaceAll('{job}', profile.job || 'BIM modeller');
 }
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

@@ -3,7 +3,6 @@ import * as S from './speech.js';
 import { SCENES, PLACEMENT, THEMES, PAINS, GOALS } from './content.js';
 import { st, save, reset, exportText, importText, putCard, dropCard, setAbility, setSession, watchTabs } from './store.js';
 import * as Sync from './sync.js';
-import { qrMatrix } from './qr.js';
 import { Run, drill } from './session.js';
 import { h, mount, toast, icon, chips } from './ui.js';
 
@@ -188,55 +187,45 @@ function progress() {
 
 // ---------- 同步設定 ----------
 const busy = async (b, f) => { b.disabled = true; try { await f(); } catch (e) { toast(e.message); } finally { b.disabled = false; } };
-// 配對唔到：原因留喺畫面，唔好彈一下就走
-const problem = (msg, again = '撳「開同步」') => h('div', { class: 'problem' }, h('b', {}, '未開到同步'), h('p', {}, msg), /GitHub/.test(msg) ? h('a', { href: Sync.KEY_LIST, target: '_blank', rel: 'noopener' }, '開 GitHub 睇我嘅鎖匙') : null, /Update$/.test(msg) ? h('p', { class: 'small' }, `改完返嚟再${again}就得，唔使換鎖匙。`) : null);
-function keyBox(label, done) {
-  const inp = h('input', { type: 'password', id: 'key', autocomplete: 'off', spellcheck: 'false', placeholder: 'github_pat_…' });
-  const err = h('div', { role: 'alert' });
-  const go = async e => {
-    const b = e.currentTarget; b.disabled = true; b.textContent = '試緊…'; err.replaceChildren();
-    try { await Sync.pair(inp.value); done(); } catch (x) { if (Sync.paired()) done(); else err.replaceChildren(problem(x.message)); } finally { b.disabled = false; b.textContent = '開同步'; }
+// 打密碼就同步。join：另一部機用緊；唔成功嘅原因留喺畫面
+function passBox(join, done) {
+  const inp = h('input', { type: 'text', id: 'pass', autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', maxlength: 60, placeholder: '最少 8 個字' }), err = h('div', { role: 'alert' });
+  const b = h('button', { class: 'btn main' }, '開始同步');
+  const start = async e => {
+    e.preventDefault(); b.disabled = true; b.textContent = '連緊…'; err.replaceChildren();
+    try { done(await Sync.pair(inp.value, join)); } catch (x) { err.replaceChildren(h('p', { class: 'problem' }, x.message)); } finally { b.disabled = false; b.textContent = '開始同步'; }
   };
-  return h('div', { class: 'stack' }, h('div', {}, h('label', { for: 'key' }, label), h('div', { class: 'row' }, h('div', { class: 'grow' }, inp), h('button', { class: 'btn main', onclick: go }, '開同步'))), err);
+  return h('form', { class: 'stack', onsubmit: start }, h('div', {}, h('label', { for: 'pass' }, '同步密碼'), h('div', { class: 'row' }, h('div', { class: 'grow' }, inp), b)), err);
 }
 function syncCard() {
   const box = h('section', { class: 'card stack' });
   const draw = () => {
-    if (!Sync.paired()) return box.replaceChildren(h('b', {}, '手機同電腦自動同步'), h('p', { class: 'soft small' }, '紀錄放喺你自己 GitHub 嘅私人資料庫，免費。整一次鎖匙，之後兩邊自動同步。'),
-      h('ol', { class: 'steps' },
-        h('li', {}, h('a', { href: Sync.KEY_PAGE, target: '_blank', rel: 'noopener' }, '開 GitHub 整鎖匙'), '，要用 ', h('b', {}, Sync.REPO.split('/')[0]), ' 登入。'),
-        h('li', {}, 'Repository access 原本唔啱，要改做 ', h('b', {}, 'Only select repositories'), '，再喺下面個選單揀 ', h('b', {}, 'english-daily-data'), '。'),
-        h('li', {}, '睇下 Permissions 有冇 ', h('b', {}, 'Contents：Read and write'), '。冇就撳 Add permissions 加返。'),
-        h('li', {}, '拉到底撳 Generate token，用佢旁邊個複製掣，將 github_pat_ 開頭成串字貼喺下面。')),
-      keyBox('鎖匙', () => { toast('已開同步'); draw(); }), h('p', { class: 'soft small' }, '另一部機已經開咗？喺嗰部機撳「配對另一部機」就得，唔使再整。'));
-    const line = h('p', { 'aria-live': 'polite' }), show = () => { line.textContent = syncText(); line.classList.toggle('no2', Sync.status.state === 'error'); }, qr = h('div', { class: 'center stack' });
+    if (!Sync.paired()) return box.replaceChildren(h('b', {}, '手機同電腦自動同步'), h('p', {}, '兩部機打同一個密碼就得，唔使開戶口。'), passBox(false, found => { toast(found ? '已接返另一部機嘅紀錄' : '已開同步'); draw(); }),
+      h('p', { class: 'soft small' }, '紀錄會用呢個密碼加密，再放上公開嘅免費同步站。自己諗個人哋估唔到嘅，唔好用你其他戶口嘅密碼。唔記得就搵唔返，但每部機入面嗰份仍然喺度。'));
+    const line = h('p', { 'aria-live': 'polite' }), other = h('p', { class: 'soft small' });
+    const show = () => { line.textContent = syncText(); line.classList.toggle('no2', Sync.status.state === 'error'); other.textContent = Sync.status.others ? '已經同另一部機連住。' : '未見到另一部機。去嗰部機打同一個密碼就得；如果已經打咗，即係其中一邊打錯。'; };
     show(); const off = Sync.watch(() => (line.isConnected ? show() : off()));
-    const pairView = () => {
-      const m = qrMatrix(Sync.pairLink()), n = m.length + 8;
-      qr.replaceChildren(h('div', { class: 'qr', html: `<svg viewBox="0 0 ${n} ${n}" width="${n * 5}" height="${n * 5}" shape-rendering="crispEdges" role="img" aria-label="配對二維碼"><path d="${m.flatMap((r, y) => r.map((v, x) => (v ? `M${x + 4} ${y + 4}h1v1h-1z` : ''))).join('')}"/></svg>` }),
-        h('p', { class: 'small' }, '用手機相機掃。呢個碼等於條鎖匙，唔好截圖俾人。'), h('p', { class: 'soft small' }, 'iPhone 加咗去主畫面嘅話，要喺主畫面嗰個開，再貼配對碼。'),
-        h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => navigator.clipboard.writeText(Sync.pairLink()).then(() => toast('已複製配對碼'), () => toast('複製唔到，用掃碼')) }, '複製配對碼'), h('button', { class: 'btn', onclick: () => qr.replaceChildren() }, '收埋')));
-      qr.firstChild.scrollIntoView({ block: 'center' });
-    };
-    box.replaceChildren(h('b', {}, '手機同電腦自動同步'), line, h('div', { class: 'row' }, h('button', { class: 'btn', onclick: e => busy(e.currentTarget, () => Sync.syncNow()) }, '即刻同步'), h('button', { class: 'btn', onclick: pairView }, '配對另一部機'),
-      h('button', { class: 'btn', onclick: () => { if (confirm('呢部機停止同步？紀錄會留低喺呢部機。')) { Sync.unpair(); draw(); } } }, '停止同步')), qr);
+    box.replaceChildren(h('b', {}, '手機同電腦自動同步'), line, other, h('div', { class: 'row' }, h('button', { class: 'btn', onclick: e => busy(e.currentTarget, () => Sync.syncNow()) }, '即刻同步'),
+      h('button', { class: 'btn', onclick: () => { if (confirm('呢部機停止同步？紀錄會留低喺呢部機。')) { Sync.unpair(); draw(); } } }, '停止同步／換密碼')));
   };
   draw(); return box;
 }
 
 // ---------- 設定 ----------
+const JOBS = [['BIM modeller', 'BIM 模型師'], ['designer', '設計師'], ['engineer', '工程師'], ['site supervisor', '地盤管工'], ['office worker', '文職'], ['salesperson', '銷售'], ['student', '學生']];
 function profileForm(p, onSave, label) {
-  const f = { name: p.name || '', job: p.job || '', themes: [...(p.themes || [])], pains: [...(p.pains || [])], goal: p.goal ?? null };
-  const name = h('input', { id: 'pn', value: f.name, placeholder: '例如 Kit', maxlength: 20, lang: 'en' }), job = h('input', { id: 'pj', value: f.job, placeholder: '例如 BIM modeller', maxlength: 40, lang: 'en' });
+  const f = { name: p.name || '', job: p.job || JOBS[0][0], themes: [...(p.themes || [])], pains: [...(p.pains || [])], goal: p.goal ?? null };
+  const name = h('input', { id: 'pn', value: f.name, placeholder: '例如 Kit', maxlength: 20, lang: 'en' }), jobs = JOBS.some(j => j[0] === f.job) ? JOBS : [[f.job, f.job], ...JOBS];
   return h('div', { class: 'stack' },
-    h('div', { class: 'two' }, h('div', {}, h('label', { for: 'pn' }, '英文名'), name), h('div', {}, h('label', { for: 'pj' }, '職位（英文）'), job)),
+    h('div', {}, h('label', { for: 'pn' }, '英文名'), name),
+    h('div', {}, h('p', { class: 'lab' }, '職業'), chips(jobs, f.job, v => { f.job = v; })),
     h('div', {}, h('p', { class: 'lab' }, '最想講得掂嘅場面'), chips(Object.entries(THEMES), f.themes, v => { f.themes = v; }, true)),
     h('div', {}, h('p', { class: 'lab' }, '而家最煩係乜（會改變每日時間分配）'), chips(Object.entries(PAINS), f.pains, v => { f.pains = v; }, true)),
     h('div', {}, h('p', { class: 'lab' }, '最想做到'), chips(GOALS.map((g, i) => [i, g]), f.goal, v => { f.goal = v; })),
     h('button', { class: 'btn main', onclick: () => {
-      if (/[^\x20-\x7e]/.test(name.value + job.value)) return toast('英文名同職位請用英文');
+      if (/[^\x20-\x7e]/.test(name.value)) return toast('英文名請用英文字母');
       const themes = f.themes.slice(); if (f.goal != null && !themes.includes(GOAL_THEME[f.goal])) themes.push(GOAL_THEME[f.goal]);
-      onSave({ name: name.value.trim() || 'Kit', job: job.value.trim() || 'designer', themes, pains: f.pains, goal: f.goal, at: Date.now() });
+      onSave({ name: name.value.trim() || 'Kit', job: f.job, themes, pains: f.pains, goal: f.goal, at: Date.now() });
     } }, label));
 }
 function settings() {
@@ -259,15 +248,15 @@ function settings() {
       h('div', { class: 'row' }, h('button', { class: 'btn', onclick: out }, '匯出紀錄'), h('label', { class: 'btn', for: 'imp' }, '匯入紀錄'), file)),
     h('section', { class: 'card stack' }, h('b', {}, '重新開始'), h('div', { class: 'row' },
       h('button', { class: 'btn', onclick: () => placement(a => { setAbility(a); save(); go('today'); }) }, '再測一次程度'),
-      h('button', { class: 'btn danger', onclick: () => { if (confirm(Sync.paired() ? '清走呢部機嘅紀錄同配對？雲端嗰份會留低，重新配對就攞得返。' : '刪除呢部機全部紀錄？冇匯出就搵唔返。')) { Sync.unpair(); reset(); location.reload(); } } }, '刪除呢部機嘅紀錄'))));
+      h('button', { class: 'btn danger', onclick: () => { if (confirm(Sync.paired() ? '清走呢部機嘅紀錄同配對？雲端嗰份會留低，打返同一個密碼就攞得返。' : '刪除呢部機全部紀錄？冇匯出就搵唔返。')) { Sync.unpair(); reset(); location.reload(); } } }, '刪除呢部機嘅紀錄'))));
 }
 
 // ---------- 第一次使用 ----------
 function onboarding() {
   mount(h('main', { class: 'page narrow stack' }, h('p', { class: 'brand' }, '每日英語'), h('h1', {}, '每日 20 分鐘，練到開口就講到'),
     h('p', { class: 'soft' }, '答幾條，之後做大約五分鐘嘅小測試，就知由邊度開始。'),
-    profileForm({}, p => { st.profile = p; save(); placement(a => { setAbility(a, { topLevel: E.levelOf(a) }); save(); placed(a); }); }, '下一步：測程度'),
-    h('details', { id: 'join' }, h('summary', {}, '已經喺另一部機用緊？'), h('p', { class: 'soft small' }, '喺嗰部機「設定」撳「配對另一部機」，掃碼，或者複製配對碼貼喺度。'), keyBox('配對碼', () => (st.profile ? go('today') : toast('已開同步，但未有紀錄，照填就得'))))));
+    h('details', { id: 'join', class: 'card' }, h('summary', {}, '另一部機已經用緊？打密碼就接返'), passBox(true, () => (st.profile ? go('today') : toast('已開同步，但未有資料，照填就得')))),
+    profileForm({}, p => { st.profile = p; save(); placement(a => { setAbility(a, { topLevel: E.levelOf(a) }); save(); placed(a); }); }, '下一步：測程度')));
 }
 function placed(a) {
   const lv = E.levelOf(a);
@@ -297,14 +286,6 @@ function placement(done) {
 }
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
-// 掃碼入嚟：即刻由網址拎走條鎖匙，唔好留喺瀏覽紀錄
-async function joinBy(hash) {
-  history.replaceState(null, '', location.pathname);
-  mount(h('main', { class: 'page narrow stack center' }, h('h1', {}, '配對緊…'), h('p', { class: 'soft' }, '攞緊你嘅紀錄。')));
-  try { await Sync.pair(hash); toast('配對好，之後自動同步'); go('today'); }
-  catch (e) { mount(h('main', { class: 'page narrow stack' }, h('h1', {}, '配對唔到'), problem(e.message, '掃一次個碼'), h('button', { class: 'btn main', onclick: () => go('today') }, '返去網站'))); }
-}
 Sync.whenPulled(refresh); watchTabs(refresh); Sync.startSync();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
-addEventListener('hashchange', () => { if (location.hash.startsWith('#pair=')) joinBy(location.hash); });
-if (location.hash.startsWith('#pair=')) joinBy(location.hash); else go('today');
+go('today');
