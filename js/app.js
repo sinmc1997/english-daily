@@ -189,7 +189,7 @@ function progress() {
 // ---------- 同步設定 ----------
 const busy = async (b, f) => { b.disabled = true; try { await f(); } catch (e) { toast(e.message); } finally { b.disabled = false; } };
 // 配對唔到：原因留喺畫面，唔好彈一下就走
-const problem = msg => h('div', { class: 'problem' }, h('b', {}, '未開到同步'), h('p', {}, msg), /GitHub/.test(msg) ? h('a', { href: Sync.KEY_LIST, target: '_blank', rel: 'noopener' }, '開 GitHub 睇我嘅鎖匙') : null, /Update$/.test(msg) ? h('p', { class: 'small' }, '改完返嚟再撳「開同步」就得，唔使換鎖匙。') : null);
+const problem = (msg, again = '撳「開同步」') => h('div', { class: 'problem' }, h('b', {}, '未開到同步'), h('p', {}, msg), /GitHub/.test(msg) ? h('a', { href: Sync.KEY_LIST, target: '_blank', rel: 'noopener' }, '開 GitHub 睇我嘅鎖匙') : null, /Update$/.test(msg) ? h('p', { class: 'small' }, `改完返嚟再${again}就得，唔使換鎖匙。`) : null);
 function keyBox(label, done) {
   const inp = h('input', { type: 'password', id: 'key', autocomplete: 'off', spellcheck: 'false', placeholder: 'github_pat_…' });
   const err = h('div', { role: 'alert' });
@@ -302,7 +302,7 @@ async function joinBy(hash) {
   history.replaceState(null, '', location.pathname);
   mount(h('main', { class: 'page narrow stack center' }, h('h1', {}, '配對緊…'), h('p', { class: 'soft' }, '攞緊你嘅紀錄。')));
   try { await Sync.pair(hash); toast('配對好，之後自動同步'); go('today'); }
-  catch (e) { mount(h('main', { class: 'page narrow stack' }, h('h1', {}, '配對唔到'), problem(e.message), h('button', { class: 'btn main', onclick: () => go('today') }, '返去網站'))); }
+  catch (e) { mount(h('main', { class: 'page narrow stack' }, h('h1', {}, '配對唔到'), problem(e.message, '掃一次個碼'), h('button', { class: 'btn main', onclick: () => go('today') }, '返去網站'))); }
 }
 Sync.whenPulled(refresh); watchTabs(refresh); Sync.startSync();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
