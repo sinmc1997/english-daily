@@ -30,11 +30,15 @@ const spoken = t => t.replace(/\broom (\d)0(\d)\b/gi, (_, a, b) => `room ${NUM[a
 const NUM = ['oh', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 
 export function stopSpeaking() { synth?.cancel(); }
+// 靜音：上課揀咗唔播聲
+let muted = false;
+export const setMuted = v => { muted = v; if (v) stopSpeaking(); };
+export const isMuted = () => muted;
 
 // 讀完先完成；瀏覽器有時唔會通知讀完，所以加埋時限
 export function speak(text, { rate = 1, voice = null, onWord } = {}) {
   return new Promise(res => {
-    if (!synth || !text) return res(false);
+    if (!synth || !text || muted) return res(false);
     synth.cancel();
     const u = new SpeechSynthesisUtterance(onWord ? text : spoken(text)), v = voice && 'base' in voice ? voice.base : voice;
     u.lang = v?.lang?.replace('_', '-') || 'en-GB'; if (v) u.voice = v; u.rate = rate; u.pitch = voice?.pitch || 1;

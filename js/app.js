@@ -3,7 +3,7 @@ import * as S from './speech.js';
 import { SCENES, PLACEMENT, THEMES, PAINS, GOALS, WORDS } from './content.js';
 import { st, save, reset, exportText, importText, putCard, dropCard, setAbility, setSession, watchTabs } from './store.js';
 import * as Sync from './sync.js';
-import { Run, drill, answer, modeOf } from './session.js';
+import { Run, drill, answer, modeOf, chooseMode } from './session.js';
 import { h, mount, toast, icon, chips } from './ui.js';
 
 const today = () => E.dayNo();
@@ -64,10 +64,10 @@ function home() {
       h('p', { class: 'kicker' }, `L${pick.scene.lv} · ${THEMES[pick.scene.theme]} · ${pick.isNew ? '新情境' : `第 ${pick.round} 次，今次少啲提示`}`),
       h('h2', {}, pick.scene.title), h('p', {}, pick.scene.goal),
       h('p', { class: 'soft' }, `對手：${pick.scene.who}（${pick.scene.role}）${due ? `　·　${due} 句要溫` : ''}`),
+      voicePick(),
       h('button', { class: 'btn main big', onclick: () => (ses ? new Run({ resume: ses, pick, exit: () => go('today') }).start() : start(false)) }, ses ? `繼續，剩 ${left} 分鐘` : day?.done ? '再做 20 分鐘' : '開始 20 分鐘'),
       ses ? h('button', { class: 'btn onhero', onclick: () => { setSession(null); save(); go('today'); } }, '由頭嚟過')
         : h('button', { class: 'btn onhero', onclick: () => start(true) }, '今日好趕，做 5 分鐘')),
-    h('section', { class: 'card' }, h('b', {}, '點樣練'), chips(MODES, modeOf(), v => { st.profile = { ...st.profile, mode: v, at: Date.now() }; setSession(null); save(); go('today'); }), h('p', { class: 'soft small' }, modeOf() === 'type' ? '唔使開口：聽對話、聽寫、打字回覆。' : '有跟讀同開口對話，要用咪。')),
     weekDots(),
     s.freeze ? h('p', { class: 'soft small' }, `有 ${s.freeze} 張補假：漏一日都唔會斷連續。`) : null,
     h('section', { class: 'card' }, h('div', { class: 'row between' }, h('b', {}, `L${lv} ${E.LEVELS[lv].name}`), h('span', { class: 'soft' }, lv < 6 ? `去 L${lv + 1} ${Math.floor((st.ability - lv) * 100)}%` : '最高級')),
@@ -75,7 +75,14 @@ function home() {
     syncLine());
 }
 
-const MODES = [['type', '聽＋打字'], ['speak', '加埋開口講']];
+const MODES = [['speak', '有語音'], ['type', '無語音']];
+const modeText = () => (modeOf() === 'type' ? '唔使開口：打字，或者喺心入面講。' : S.canListen() ? '會有跟讀同開口對話，要用咪。' : '呢個瀏覽器認唔到你講嘢，但照樣可以講出聲，再對答案自己評，或者打字。');
+// 開課前揀：開唔開口同播唔播聲係兩回事。未做完嗰課都轉得，進度唔會冇咗
+function voicePick() {
+  const say = h('p', { class: 'soft small', 'aria-live': 'polite' }, modeText());
+  return h('div', { class: 'pick', role: 'group', 'aria-label': '今課點樣練' }, chips(MODES, modeOf(), v => { chooseMode(v); save(); say.textContent = modeText(); }), say,
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !st.prefs.mute, onchange: e => { st.prefs.mute = !e.target.checked; save(false); } }), '播放聲音（唔剔就改為睇字）'), h('p', { class: 'soft small' }, '上課途中隨時可以轉。'));
+}
 
 // ---------- 語塊庫 ----------
 let bankFilter = 'all';
@@ -223,7 +230,7 @@ function profileForm(p, onSave, label) {
   return h('div', { class: 'stack' },
     h('div', {}, h('label', { for: 'pn' }, '英文名'), name),
     h('div', {}, h('p', { class: 'lab' }, '職業'), chips(jobs, f.job, v => { f.job = v; })),
-    h('div', {}, h('p', { class: 'lab' }, '點樣練'), chips(MODES, f.mode, v => { f.mode = v; })),
+    h('div', {}, h('p', { class: 'lab' }, '預設點樣練（每課都可以再揀）'), chips(MODES, f.mode, v => { f.mode = v; })),
     h('div', {}, h('p', { class: 'lab' }, '最想應付到嘅場面'), chips(Object.entries(THEMES), f.themes, v => { f.themes = v; }, true)),
     h('div', {}, h('p', { class: 'lab' }, '而家最煩係乜（會改變每日時間分配）'), chips(Object.entries(PAINS), f.pains, v => { f.pains = v; }, true)),
     h('div', {}, h('p', { class: 'lab' }, '最想做到'), chips(GOALS.map((g, i) => [i, g]), f.goal, v => { f.goal = v; })),
