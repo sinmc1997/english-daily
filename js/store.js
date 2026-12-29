@@ -1,7 +1,7 @@
 // 學習紀錄：存喺呢部機嘅瀏覽器；同步或者匯入嗰陣同另一部機合併。
 import { mergeState, canon } from './engine.js';
 const KEY = 'english-daily.v1', DEV = 'english-daily.device';
-const blank = () => ({ v: 1, abAt: 0, sesAt: 0, ability: 0, topLevel: 1, perf: [], lastWasNew: false, profile: null, cards: {}, scenes: {}, days: {}, weak: {}, session: null, prefs: { autoPlay: false, autoMic: true, input: 'voice', voice: '', speed: 0 } });
+const blank = () => ({ v: 1, abAt: 0, sesAt: 0, ability: 0, topLevel: 1, perf: [], lastWasNew: false, profile: null, cards: {}, scenes: {}, days: {}, weak: {}, session: null, prefs: { autoPlay: false, autoMic: true, input: 'voice', mute: false, voice: '', speed: 0 } });
 
 // 每部機一個代號，用嚟分開計分鐘
 export const DEVICE = (() => {

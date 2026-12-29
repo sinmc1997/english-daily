@@ -325,6 +325,18 @@ export function plan(pains = [], quick = false, mode = 'speak') {
   return p;
 }
 
+// 課程中途轉模式：做咗嘅段唔郁，總時間不變，淨係重排之後嘅段。跟讀同聽寫對調，其他段兩種模式都做得
+const TWIN = { shadow: 'dict', dict: 'shadow' };
+export function replan(stages, budget, idx, spent, next) {
+  const now = stages[idx], past = stages.slice(0, idx), cur = !next[now] && next[TWIN[now]] ? TWIN[now] : now;
+  const b = Object.fromEntries([...past.map(s => [s, budget[s]]), [cur, budget[now]]]);
+  const later = STAGES.filter(s => next[s] > 0 && s !== cur && !past.includes(s) && STAGES.indexOf(s) > STAGES.indexOf(now));
+  if (!next[cur] && later.length > 1) b[cur] = Math.min(b[cur], Math.max(0.25, spent)); // 新模式冇呢段：做完手頭嗰題就過
+  const sum = o => Object.values(o).reduce((x, y) => x + y, 0), rest = sum(budget) - sum(b), w = later.reduce((n, s) => n + next[s], 0);
+  for (const s of later) b[s] = next[s] * rest / w;
+  return { stages: [...past, cur, ...later], budget: b };
+}
+
 // ---------- 連續日數（每連續 7 日儲一張補假，最多兩張） ----------
 export function streak(days, today) {
   const done = Object.keys(days).map(Number).filter(d => days[d].done && d <= today).sort((a, b) => a - b);
