@@ -1,4 +1,4 @@
-import { parseContent } from './engine.js';
+import { parseContent, tokens } from './engine.js';
 import l1 from '../content/l1.js';
 import l2 from '../content/l2.js';
 import l3 from '../content/l3.js';
@@ -7,6 +7,8 @@ import l5 from '../content/l5.js';
 import l6 from '../content/l6.js';
 
 export const SCENES = [l1, l2, l3, l4, l5, l6].flatMap(parseContent);
+// 課程出現過嘅英文字，用嚟分係串錯定係第二個字
+export const WORDS = new Set([l1, l2, l3, l4, l5, l6].flatMap(t => (t.match(/[A-Za-z’']+/g) || []).flatMap(w => [w.toLowerCase(), ...tokens(w)])));
 
 // 起始診斷：每級一題聽（只播聲）、一題講（睇中文講英文，中重點就得）
 export const PLACEMENT = {
@@ -18,7 +20,7 @@ export const PLACEMENT = {
        zh: '酒店房冷氣壞咗。你試過熄咗再開，都係冇用。同前台講，並且要求轉房。', kw: ['air con*/air conditioning/ac/aircon*/cooling', 'tried/turn*/still/again', 'change/another/move/different/switch'], m: "The air conditioning isn't working. I tried turning it off and on. Could I change rooms?" },
   4: { en: "I could do it by Monday, as long as I get the drawings by the end of today.", o: ['今日收到圖，星期一先交得到', '星期一先會收到圖', '無論點星期一都交得到'],
        zh: '客要你今日交圖，你趕唔切。道歉、講原因、畀個新日期，再提議先交做好咗嗰部分。', kw: ['sorry/apolog*', 'because/due to/change*/received/late', 'monday/tuesday/wednesday/thursday/friday/tomorrow/by', 'finished/done/ready/first/meantime/completed/part'], m: "I'm sorry, we got the changes late. You'll have everything by Monday, and I'll send what we've finished so far." },
-  5: { en: "I'd rather be upfront with you now than have you find out the hard way later on.", o: ['佢寧願而家講清楚，好過你遲啲先發現', '佢想你自己去搵答案', '佢覺得遲啲先講會好啲'],
+  5: { en: "I'd rather be upfront with you now than have you find out the hard way later.", o: ['佢寧願而家講清楚，好過你遲啲先發現', '佢想你自己去搵答案', '佢覺得遲啲先講會好啲'],
        zh: '同事話「人人都應該喺屋企返工」。認同佢一部分，再講你唔同意嘅原因，畀一個例子。', kw: ['see/understand/point/true/agree/right', 'but/however/although/though', 'because/depends/learn*/team/easier/example/new'], m: "I see your point, but it depends on the job. For example, new staff learn a lot from people around them." },
   6: { en: "Had we not taken the time to check, we'd have ended up paying for it twice over.", o: ['好彩有檢查，如果唔係會蝕兩次', '佢哋冇檢查，所以蝕咗兩次', '檢查用太多時間，所以要畀雙倍錢'],
        zh: '老闆問：「如果我哋咩都唔做會點？」講後果、點解會咁，再提議一個風險低嘅第一步。', kw: ['if/then/will/would/keep*', 'because/cost*/lose/risk/worse/problem*', 'start/try/small/pilot/first/test/suggest/propose'], m: "If we do nothing, the cost keeps growing. I'd suggest starting with a small pilot to limit the risk." },

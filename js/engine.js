@@ -101,8 +101,36 @@ export const MISS_KIND = {
   lnr:    { name: 'l／n／r 分唔開', tip: 'l：脷尖頂住上排牙後面。n：同一個位，但係用鼻出聲。r：脷唔掂任何嘢，嘴圓少少。' },
   vw:     { name: 'v／w 分唔開', tip: 'v：上排牙輕咬下唇，有震。w：兩片唇圓起，唔掂牙。' },
   small:  { name: '漏咗細字（a、the、is、to）', tip: '呢啲字英文讀得好輕好快，但唔可以冇咗。將佢黐住下一個字一齊讀。' },
-  word:   { name: '成個字讀唔清', tip: '拆開音節慢慢讀三次，再放返入句。' },
+  word:   { name: '成個字讀唔清', tip: '拆開音節慢慢讀三次，再放返入句。', hearName: '成個字聽唔到', hear: '慢速再聽一次，留意個字邊度讀得最重，再估係咩字。' },
+  spell:  { name: '串錯字', tip: '聽得啱，只係串錯。將個字慢慢打一次就記得。' },
 };
+Object.assign(MISS_KIND.ending, { hearName: '字尾聽漏咗（-s、-ed、-t）', hear: '字尾讀得好輕，聽漏好正常。用文法幫手估：講過去多數有 ed，多過一個多數有 s。' });
+Object.assign(MISS_KIND.small, { hearName: '細字聽漏咗（a、the、is、to）', hear: '呢啲字讀得又輕又快，會黐住前後個字。聽唔到就諗下文法上應該有邊個。' });
+// 只差一個字母，而打嗰個又唔係真字 = 串錯，唔當唔識
+function oneOff(a, b) {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  const x = a.slice(i), y = b.slice(i);
+  return x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1) || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
+}
+export const isTypo = (w, typed, known) => !!typed && w.length >= 4 && !known.has(typed) && !/\d/.test(typed) && oneOff(w, typed);
+// 將串錯嘅字改返，先至睇講冇講到重點；fixed 係改咗邊啲
+export function fixTypos(text, known, vocab) {
+  const list = [...new Set(tokens(vocab.replace(/[*/#]/g, ' ')))], fixed = [];
+  const out = String(text).replace(/[A-Za-z'’]{3,}/g, w => { const n = w.toLowerCase().replace(/['’]/g, ''); if (known.has(n)) return w; const hit = list.find(v => isTypo(v, n, known)); if (hit) fixed.push(hit); return hit || w; });
+  return { text: out, fixed };
+}
+// 聽寫提示：2 = 每個字畀頭一個字母，1 = 淨係有幾多個字母，0 = 得字數
+export function skeleton(t, support) {
+  const ws = String(t).split(/\s+/).filter(w => /[a-z0-9]/i.test(w));
+  return support ? ws.map(w => { const c = w.replace(/[^a-z0-9]/gi, ''); return (support > 1 ? c[0] : '_') + '_'.repeat(c.length - 1); }).join(' ') : `${ws.length} 個字`;
+}
+// 兩句中文似唔似（0–1），揀錯選項用
+export function alike(a, b) {
+  const g = s => { const t = s.replace(/[^\p{L}\p{N}]/gu, ''), o = new Set(); for (let i = 0; i < t.length - 1; i++) o.add(t.slice(i, i + 2)); return o; };
+  const A = g(a), B = g(b); let n = 0; for (const x of A) if (B.has(x)) n++; return n / Math.max(1, Math.min(A.size, B.size));
+}
+export const wrongLines = (lines, l) => lines.filter(x => x !== l && alike(x.zh, l.zh) < 0.3);
 export function missKind(w, heard) {
   if (!heard) return SMALL.has(w) ? 'small' : 'word';
   const stem = (x, y) => x.length > y.length && x.startsWith(y) && /^(s|es|ed|d|t|ing|ly)$/.test(x.slice(y.length));
@@ -228,6 +256,7 @@ export function dayPerf(m) {
   if (m.recall?.length) parts.push([0.2, avg(m.recall)]);
   if (m.listen?.length) parts.push([0.15, avg(m.listen)]);
   if (m.shadow?.length) parts.push([0.2, avg(m.shadow)]);
+  if (m.dict?.length) parts.push([0.25, avg(m.dict)]);
   if (m.talk?.length) {
     const hit = avg(m.talk);
     const lat = (m.latency || []).slice().sort((a, b) => a - b);
@@ -274,8 +303,17 @@ export function pickScene(scenes, st, today) {
 }
 
 // ---------- 20 分鐘分配（分鐘） ----------
-export const STAGES = ['recall', 'listen', 'shadow', 'talk', 'wrap'];
-export function plan(pains = [], quick = false) {
+export const STAGES = ['recall', 'listen', 'shadow', 'dict', 'talk', 'wrap'];
+// mode：type = 聽＋打字，唔使開口；speak = 加埋開口講
+export function plan(pains = [], quick = false, mode = 'speak') {
+  if (mode === 'type') {
+    if (quick) return { recall: 1.5, listen: 3, wrap: 0.5 };
+    const p = { recall: 3, listen: 5, dict: 5, talk: 5, wrap: 2 };
+    if (pains.includes('listen')) { p.listen++; p.talk--; }
+    if (pains.includes('slow')) { p.talk++; p.dict--; }
+    if (pains.includes('words')) { p.recall++; p.dict--; }
+    return p;
+  }
   if (quick) return { recall: 1.5, listen: 0, shadow: 0, talk: 3, wrap: 0.5 };
   const p = { recall: 3, listen: 4, shadow: 4, talk: 7, wrap: 2 };
   if (pains.includes('listen')) { p.listen++; p.shadow--; }

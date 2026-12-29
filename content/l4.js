@@ -19,7 +19,7 @@ T Actually, my boss may still say no. How would you convince him? | 講兩個好
 
 # l4-extension | 4 | work | 爭取延期 | 承認問題、講原因、畀新日期同保證 | Karen | 客戶代表
 D A: The drawings were due today. What's going on? | 啲圖今日要交，發生咩事？
-D B: You're right, and I apologise. We received the design changes only on Tuesday. | 你講得啱，我道歉。我哋星期二先收到設計改動。
+D B: You're right, and I apologise. We only received the design changes on Tuesday. | 你講得啱，我道歉。我哋星期二先收到設計改動。
 D A: So when will I get them? | 咁我幾時收到？
 D B: We need three more days. You'll have the full set by Monday noon. | 我哋要多三日，星期一中午前交齊。
 D A: I can't have another delay after that. | 之後唔可以再遲。

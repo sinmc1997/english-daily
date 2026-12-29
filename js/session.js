@@ -1,32 +1,33 @@
 // 每日 20 分鐘流程：回憶 → 聽 → 跟讀 → 對話 → 收結
 import * as E from './engine.js';
 import * as S from './speech.js';
-import { SCENES, FREE } from './content.js';
+import { SCENES, FREE, WORDS } from './content.js';
 import { st, save, putCard, putWeak, dropWeak, setAbility, setSession, DEVICE } from './store.js';
 import { requestSync } from './sync.js';
 import { h, mount, toast, icon } from './ui.js';
 
 const STOP = Symbol('離開');
 const today = () => E.dayNo();
-const NAMES = { recall: '回憶', listen: '聽', shadow: '跟讀', talk: '對話', wrap: '收結' };
+const NAMES = { recall: '回憶', listen: '聽', shadow: '跟讀', dict: '聽寫', talk: '對話', wrap: '收結' };
+export const modeOf = () => st.profile?.mode || 'type';
 const WOMEN = new Set(['Emma', 'Sophie', 'Nina', 'Amy', 'Karen', 'Mrs Grant', 'Ms Rowe', 'Ms Lang']);
 const fill = t => E.fill(t, st.profile || {});
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const starter = m => fill(m).split(/\s+/).slice(0, 3).join(' ') + ' …';
 
 // ---------- 回答元件：開口、鍵盤咪、打字都得 ----------
-export function answer(box, { auto = st.prefs.autoMic, maxWaitMs = 12000, silenceMs = 1600, maxMs = 30000, self = null } = {}) {
+export function answer(box, { auto = st.prefs.autoMic, maxWaitMs = 12000, silenceMs = 1600, maxMs = 30000, self = null, type = modeOf() === 'type', skip = '唔識', strict = false, replay = null } = {}) {
   return new Promise(done => {
-    const seenAt = performance.now();
     let cur = null, over = false;
     const finish = r => { if (over) return; over = true; cur?.stop(); box.replaceChildren(); done({ alts: [], text: '', latency: null, dur: 0, mode: 'voice', ...r }); };
     const typed = why => {
-      const ta = h('textarea', { rows: 2, id: 'ans', lang: 'en', placeholder: '喺度打英文，或者撳鍵盤上面個咪講' });
+      const ta = h('textarea', { rows: 2, id: 'ans', lang: 'en', placeholder: type ? '喺度打英文' : '喺度打英文，或者撳鍵盤上面個咪講', ...(strict ? { spellcheck: 'false', autocorrect: 'off', autocapitalize: 'none', autocomplete: 'off' } : {}) });
+      const hear = (name, slow) => h('button', { class: 'btn', onclick: () => { replay(slow); ta.focus({ preventScroll: true }); } }, icon('sound'), name);
       const ok = () => { const v = ta.value.trim(); if (!v) return toast('未有內容'); finish({ alts: [v], text: v, mode: 'type' }); };
       ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ok(); } });
       box.replaceChildren(why ? h('p', { class: 'note' }, why) : '', h('label', { for: 'ans', class: 'sr' }, '你嘅英文答案'), ta,
-        h('div', { class: 'row' }, h('button', { class: 'btn main', onclick: ok }, '答'), S.canListen() ? h('button', { class: 'link', onclick: () => { st.prefs.input = 'voice'; save(false); voice(true); } }, '用返咪講') : null,
-          self ? h('button', { class: 'link', onclick: selfRate }, '唔打字，自己評') : null));
+        h('div', { class: 'row' }, h('button', { class: 'btn main', onclick: ok }, '答'), replay ? [hear(' 再聽', false), hear(' 慢啲', true)] : null, type && skip ? h('button', { class: 'link', onclick: () => finish({ silent: true, mode: 'type' }) }, skip) : null, !type && S.canListen() ? h('button', { class: 'link', onclick: () => { st.prefs.input = 'voice'; save(false); voice(true); } }, '用返咪講') : null,
+          self && !type ? h('button', { class: 'link', onclick: selfRate }, '唔打字，自己評') : null));
       ta.focus({ preventScroll: true });
     };
     // 認字用唔到：錄低自己把聲，同示範對比
@@ -65,53 +66,55 @@ export function answer(box, { auto = st.prefs.autoMic, maxWaitMs = 12000, silenc
       mic.onclick = go;
       if (auto || click === true) go();
     };
-    if (st.prefs.input === 'type') typed(); else voice();
-    void seenAt;
+    if (type || st.prefs.input === 'type') typed(); else voice();
   });
 }
 
 export function diffLine(r) {
   return h('p', { class: 'en diff' }, ...r.show.flatMap(w => [w.ok ? h('span', { class: 'ok' }, w.t) : h('span', { class: 'no' }, w.t, w.heard ? h('small', {}, w.heard) : null), ' ']));
 }
-function noteMiss(r, sentence) {
+const tipOf = (w, typed) => { if (w.typo) return `串法：${w.w}`; const k = E.MISS_KIND[E.missKind(w.w, w.heard)]; return typed ? k.hear || E.MISS_KIND.word.hear : k.tip; };
+function noteMiss(r, sentence, typed) {
   for (const w of r.words) {
     const hit = Object.keys(st.weak).find(k => k.startsWith('s:') && k.endsWith(':' + w.w) && st.weak[k].n > 0);
     if (w.ok) { if (hit) { const x = st.weak[hit]; if (x.n > 1) putWeak(hit, { ...x, n: x.n - 1 }); else dropWeak(hit); } continue; }
     if (/^\d+$/.test(w.w)) continue;
-    const kind = E.missKind(w.w, w.heard), k = `s:${kind}:${w.w}`, o = st.weak[k];
+    let kind = E.missKind(w.w, w.heard); if (typed) kind = w.typo ? 'spell' : ['th', 'lnr', 'vw'].includes(kind) ? 'word' : kind;
+    const k = `s:${kind}:${w.w}`, o = st.weak[k];
     putWeak(k, { kind, w: w.w, heard: w.heard, n: Math.min(9, (o?.n || 0) + 1), ex: sentence, last: today() });
   }
 }
 
 // ---------- 一課 ----------
 export class Run {
-  constructor({ pick, quick = false, resume = null, exit }) {
+  constructor({ pick, quick = false, resume = null, exit, mode = modeOf() }) {
+    this.mode = resume ? resume.mode || 'speak' : mode; this.typing = this.mode === 'type';
     this.scene = pick.scene; this.round = pick.round; this.isNew = pick.isNew; this.exit = exit;
     this.quick = resume ? resume.quick : quick;
-    this.budget = E.plan(st.profile.pains, this.quick);
+    this.budget = E.plan(st.profile.pains, this.quick, this.mode);
     this.stages = E.STAGES.filter(s => this.budget[s] > 0);
     this.total = this.stages.reduce((n, s) => n + this.budget[s] * 60, 0);
     this.elapsed = resume?.elapsed || 0; this.counted = resume?.counted || 0; this.idx = resume?.idx || 0;
-    this.m = resume?.m || { recall: [], listen: [], shadow: [], talk: [], latency: [], wpm: [], best: [], bad: [] };
+    this.m = { recall: [], listen: [], shadow: [], dict: [], talk: [], latency: [], wpm: [], best: [], bad: [], ...resume?.m };
     this.tune = E.tuning(st.ability, st.perf);
     this.alive = true; this.paused = false;
-    const woman = WOMEN.has(this.scene.who);
-    this.vA = S.pickVoice(woman ? 'f' : 'm', st.prefs.voice); this.vB = S.pickVoice(woman ? 'm' : 'f');
+    this.cast(this.scene);
     this.rate = Math.max(0.6, this.tune.rate + (+st.prefs.speed || 0));
   }
+  cast(s) { [this.vA, this.vB] = S.pickPair(WOMEN.has(s.who), st.prefs.voice); }
   async w(p) { const r = await p; while (this.paused && this.alive) await sleep(150); if (!this.alive) throw STOP; return r; }
   end(stage = this.stages[this.idx]) { let n = 0; for (const s of this.stages) { n += this.budget[s] * 60; if (s === stage) break; } return n; }
   left() { return this.end() - this.elapsed; }
   say(t, o = {}) { return this.w(S.speak(fill(t), { rate: this.rate, voice: this.vA, ...o })); }
   bottom() { requestAnimationFrame(() => { if (this.body.scrollHeight > this.body.clientHeight + 4 && this.body.querySelector('.chat,.result')) this.body.scrollTop = 1e5; }); }
-  ans(o) { this.bottom(); return this.w(answer(this.foot, { maxWaitMs: this.tune.answerMs, ...o })); }
+  ans(o) { this.bottom(); return this.w(answer(this.foot, { maxWaitMs: this.tune.answerMs, type: this.typing, ...o })); }
   btn(name, o = {}) { return this.w(new Promise(r => { const b = h('button', { class: `btn main ${o.cls || ''}`, onclick: () => { this.foot.replaceChildren(); r(true); } }, name); this.foot.replaceChildren(h('div', { class: 'acts' }, ...(o.extra || []), b)); b.focus({ preventScroll: true }); this.bottom(); })); }
   put(...kids) { this.body.replaceChildren(...kids.flat().filter(Boolean)); this.body.scrollTop = 0; }
-  snap() { setSession({ date: today(), scene: this.scene.id, round: this.round, isNew: this.isNew, quick: this.quick, idx: this.idx, elapsed: this.elapsed, counted: this.counted, total: this.total, m: this.m }); save(); }
+  snap() { setSession({ date: today(), scene: this.scene.id, round: this.round, isNew: this.isNew, quick: this.quick, mode: this.mode, idx: this.idx, elapsed: this.elapsed, counted: this.counted, total: this.total, m: this.m }); save(); }
 
   frame() {
     this.clock = h('span', { class: 'clock', role: 'timer' });
-    this.segs = this.stages.map(s => h('div', { class: 'seg', style: `flex:${this.budget[s]}` }, h('i', {}), h('span', {}, NAMES[s])));
+    this.segs = this.stages.map(s => h('div', { class: 'seg', style: `flex:${this.budget[s]}` }, h('i', {}), h('span', {}, this.typing && s === 'talk' ? '回覆' : NAMES[s])));
     this.body = h('div', { class: 'body' }); this.foot = h('div', { class: 'foot' });
     this.pauseBtn = h('button', { class: 'link', onclick: () => { this.paused = !this.paused; this.pauseBtn.textContent = this.paused ? '繼續' : '暫停'; if (this.paused) S.stopSpeaking(); } }, '暫停');
     mount(h('div', { class: 'run' }, h('header', {}, h('div', { class: 'row between' }, h('button', { class: 'link', onclick: () => this.quit() }, '離開'), this.clock, this.pauseBtn), h('div', { class: 'dim', 'aria-label': '今日流程' }, ...this.segs)), this.body, this.foot));
@@ -153,12 +156,14 @@ export class Run {
     let i = 0;
     if (due.length) for (const c of due) { if (this.elapsed >= stop) break; await this.card(c, `回憶 · 第 ${++i} 句`); }
     if (this.isNew) {
-      await this.title('今日會用到', `四句語塊，${this.scene.title}用`, '先聽，再自己講一次。之後對話就用得着。');
+      await this.title('今日會用到', `四句語塊，${this.scene.title}用`, this.typing ? '先睇先聽，之後遮住，憑記憶打返出嚟。' : '先聽，再自己講一次。之後對話就用得着。');
       for (const [k, c] of this.scene.c.entries()) {
         const id = `${this.scene.id}:${k}`; if (st.cards[id]) continue;
-        this.put(h('p', { class: 'kicker' }, `新語塊 ${k + 1}／4`), h('p', { class: 'en big' }, c.en), h('p', {}, c.zh), h('div', { class: 'card' }, h('p', { class: 'en' }, fill(c.ex)), h('p', { class: 'soft' }, c.exZh)));
+        const ex = h('p', { class: 'en' }, fill(c.ex));
+        this.foot.replaceChildren(); this.put(h('p', { class: 'kicker' }, `新語塊 ${k + 1}／4`), h('p', { class: 'en big' }, c.en), h('p', {}, c.zh), h('div', { class: 'card' }, ex, h('p', { class: 'soft' }, c.exZh)));
         await this.say(c.ex); await this.say(c.ex, { rate: this.rate * 0.85 });
-        const r = await this.speakLine(c.ex, { peek: true });
+        if (this.typing) { await this.btn('記住喇，試下打'); ex.textContent = E.skeleton(fill(c.ex), Math.max(1, this.tune.support)); }
+        const r = await this.speakLine(c.ex, this.typing ? { hint: starter(c.ex), replay: true } : { peek: true });
         this.m.recall.push(r.score);
         putCard({ ...E.newCard(id, { ...c }, t), due: t + 1 }); save();
       }
@@ -176,53 +181,92 @@ export class Run {
     putCard(E.review(c, E.gradeFrom(score, r.latency, r.helped), today())); save();
   }
   // 講一句、即刻對返；peek=睇住字讀
-  async speakLine(target, { hint, peek, again = true } = {}) {
-    const t = fill(target); let helped = false;
-    let a = await this.ans({ self: t });
-    if (a.silent && hint) { helped = true; this.body.append(h('p', { class: 'en soft' }, `開頭係：${hint}`)); a = await this.ans({ self: t }); }
+  async speakLine(target, { hint, peek, again = true, replay = false, voice = this.vB, zh = '' } = {}) {
+    const t = fill(target), o = { self: t, strict: true, skip: hint ? '畀啲提示' : '睇答案', ...(replay ? { replay: slow => S.speak(t, { voice, rate: this.rate * (slow ? 0.7 : 1) }) } : {}) }; let helped = false;
+    let a = await this.ans(o);
+    if (a.silent && hint) { helped = true; this.body.append(h('p', { class: 'en soft' }, `開頭係：${hint}`)); a = await this.ans({ ...o, skip: '睇答案' }); }
     const r = a.mode === 'self' ? { words: [], score: a.score, text: t } : E.bestAlign(t, a.alts);
-    if (a.mode === 'voice' && a.text) noteMiss(r, t);
+    if (a.mode === 'type') { for (const w of r.words) if (!w.ok && E.isTypo(w.w, w.heard, WORDS)) w.typo = true; if (r.words.length) r.score += r.words.filter(w => w.typo).length * 0.7 / r.words.length; }
+    const typed = this.typing && a.mode === 'type';
+    if ((a.mode === 'voice' || typed) && a.text) noteMiss(r, t, typed);
     const good = r.score >= 0.85;
     const bad = r.words.find(w => !w.ok);
-    this.body.append(h('div', { class: `result ${good ? 'good' : ''}`, 'aria-live': 'polite' }, h('b', {}, a.silent ? '答案' : good ? '啱喇' : `啱咗 ${Math.round(r.score * 100)}%`), a.mode === 'self' || a.silent ? h('p', { class: 'en' }, t) : diffLine(r), !good && bad && !a.silent && a.mode === 'voice' ? h('p', { class: 'small' }, E.MISS_KIND[E.missKind(bad.w, bad.heard)].tip) : null));
+    this.body.append(h('div', { class: `result ${good ? 'good' : ''}`, 'aria-live': 'polite' }, h('b', {}, a.silent ? '答案' : good ? '啱喇' : `啱咗 ${Math.round(r.score * 100)}%`), a.mode === 'self' || a.silent ? h('p', { class: 'en' }, t) : diffLine(r), zh ? h('p', { class: 'soft small' }, zh) : null, bad && !a.silent && (typed || (!good && a.mode === 'voice')) ? h('p', { class: 'small' }, tipOf(bad, typed)) : null));
     this.body.scrollTop = 1e5;
-    if (!peek || !good) await this.say(t, { voice: this.vB });
+    if (!peek || !good) await this.say(t, { voice });
     if (good) await this.w(sleep(600));
     else {
       let redo = false;
-      await this.btn('下一句', { extra: again ? [h('button', { class: 'btn', onclick: () => { redo = true; this.foot.querySelector('.btn.main').click(); } }, '再讀一次')] : [] });
-      if (redo) { this.body.lastChild.remove(); const x = await this.speakLine(target, { peek: true, again: false }); return { ...x, score: Math.max(r.score, x.score * 0.9), latency: a.latency, helped: true, text: x.text || r.text }; }
+      await this.btn('下一句', { extra: again ? [h('button', { class: 'btn', onclick: () => { redo = true; this.foot.querySelector('.btn.main').click(); } }, this.typing ? '再打一次' : '再讀一次')] : [] });
+      if (redo) { this.body.lastChild.remove(); const x = await this.speakLine(target, { peek: true, again: false, replay, voice, zh }); return { ...x, score: Math.max(r.score, x.score * 0.9), latency: a.latency, helped: true, text: x.text || r.text }; }
     }
     return { ...r, latency: a.latency, helped, skipped: !!a.silent };
   }
 
   // ---- 2 聽 ----
-  async choose(q, opts, okIdx) {
+  async choose(q, opts, okIdx, again) {
     const order = opts.map((o, i) => [o, i]).sort(() => Math.random() - 0.5);
     return this.w(new Promise(res => {
       const bs = order.map(([o, i]) => h('button', { class: 'opt', onclick: async () => { bs.forEach((b, k) => { b.disabled = true; if (order[k][1] === okIdx) b.classList.add('yes'); else if (order[k][1] === i) b.classList.add('nope'); }); await sleep(i === okIdx ? 700 : 1500); res(i === okIdx); } }, o));
-      this.foot.replaceChildren(); this.body.append(h('div', { class: 'stack' }, h('b', {}, q), h('div', { class: 'opts' }, ...bs)));
+      this.foot.replaceChildren(); this.body.append(h('div', { class: 'stack' }, h('div', { class: 'row between' }, h('b', {}, q), again ? h('button', { class: 'btn', onclick: again }, icon('sound'), ' 再聽') : null), h('div', { class: 'opts' }, ...bs)));
     }));
+  }
+  // 先睇問題，聽成段，再答；答之前可以再聽
+  async gist(s, label) {
+    const pa = h('div', { class: 'who' }, s.who), pb = h('div', { class: 'who b' }, '對方'), stage = h('div', { class: 'duo' }, pa, pb), ask = h('p', { class: 'note' }, `聽嗰陣留意：${s.q.q}`);
+    let turn = 0;
+    const playAll = async rate => { // 撳「再聽」會由頭播過，舊嗰次即停
+      const me = ++turn;
+      for (const l of s.d) { if (me !== turn) break; pa.classList.toggle('on', l.by === 'A'); pb.classList.toggle('on', l.by === 'B'); await this.say(l.en, { voice: l.by === 'A' ? this.vA : this.vB, rate }); await this.w(sleep(180)); }
+      if (me === turn) { pa.classList.remove('on'); pb.classList.remove('on'); }
+    };
+    const answerIt = async () => { const ok = await this.choose('你嘅答案', s.q.o, 0, () => playAll(this.rate).catch(() => {})); turn++; S.stopSpeaking(); return ok; };
+    this.foot.replaceChildren(); this.put(h('p', { class: 'kicker' }, label), ask, stage); await playAll(this.rate);
+    const ok = await answerIt(); this.m.listen.push(ok ? 1 : 0.4);
+    if (!ok) { this.put(h('p', { class: 'kicker' }, '再聽一次，慢少少'), h('p', { class: 'note' }, `${s.q.q}　答案：${s.q.o[0]}`), stage); await playAll(this.rate * 0.85); }
+    return ok;
   }
   async listen() {
     const s = this.scene;
     await this.title('聽 · 先唔好睇字', `${s.who}（${s.role}）同一個同事傾偈`, '捉大意就得，唔使逐個字聽明。');
-    const pa = h('div', { class: 'who' }, s.who), pb = h('div', { class: 'who b' }, '對方');
-    const playAll = async rate => { for (const l of s.d) { pa.classList.toggle('on', l.by === 'A'); pb.classList.toggle('on', l.by === 'B'); await this.say(l.en, { voice: l.by === 'A' ? this.vA : this.vB, rate }); await this.w(sleep(180)); } pa.classList.remove('on'); pb.classList.remove('on'); };
-    const stage = h('div', { class: 'duo' }, pa, pb);
-    this.put(h('p', { class: 'kicker' }, '淨係聽'), stage); await playAll(this.rate);
-    let ok = await this.choose(s.q.q, s.q.o, 0);
-    if (!ok) { this.put(h('p', { class: 'kicker' }, '再聽一次，慢少少'), stage); await playAll(this.rate * 0.85); this.m.listen.push(0.4); } else this.m.listen.push(1);
+    await this.gist(s, '淨係聽'); let ok;
     const lines = s.d.map(l => h('li', { class: l.by === 'B' ? 'b' : '' }, h('button', { onclick: () => S.speak(fill(l.en), { voice: l.by === 'A' ? this.vA : this.vB, rate: this.rate * 0.9 }) }, h('span', { class: 'en' }, fill(l.en)), h('small', {}, l.zh))));
     this.put(h('p', { class: 'kicker' }, '對返字，聽唔到嗰句撳一下再聽'), h('ul', { class: 'talk' }, ...lines)); await this.btn('明喇，試下快版');
     for (const l of s.d.slice().sort(() => Math.random() - 0.5)) {
       if (this.left() < 12) break;
-      const others = s.d.filter(x => x !== l).sort(() => Math.random() - 0.5).slice(0, 2);
+      const others = E.wrongLines(s.d, l).sort(() => Math.random() - 0.5).slice(0, 2);
       const v = l.by === 'A' ? this.vA : this.vB, rate = Math.min(1.25, this.rate + 0.15);
       this.put(h('p', { class: 'kicker' }, '快版 · 佢講咩？'), h('button', { class: 'btn', onclick: () => S.speak(fill(l.en), { voice: v, rate }) }, icon('sound'), ' 再聽'));
       await this.say(l.en, { voice: v, rate });
       ok = await this.choose('揀返意思', [l.zh, ...others.map(x => x.zh)], 0); this.m.listen.push(ok ? 1 : 0);
     }
+  }
+
+  // ---- 3 聽寫（聽＋打字模式） ----
+  async dict(list) {
+    const t = today(), voiceOf = l => (l.by === 'A' ? this.vA : this.vB);
+    const weakEx = Object.values(st.weak).filter(w => w.n > 0 && w.kind !== 'point' && w.last < t).sort((a, b) => b.n - a.n).slice(0, 2).map(w => ({ en: w.ex, old: true }));
+    const all = list ? list.map(en => ({ en })) : [...weakEx, ...this.scene.d, ...this.scene.c.map(c => ({ en: c.ex, zh: c.exZh }))], lines = [...new Map(all.map(l => [fill(l.en), l])).values()];
+    await this.title('聽寫', '聽一句，打返出嚟', '唔使理大細楷同標點。聽唔切就撳「再聽」或者「慢啲」。');
+    for (const [i, l] of lines.entries()) { if (i && this.left() < 20) break; await this.dictLine(l, l.old ? '上次聽漏過嘅句' : `聽寫 · 第 ${i + 1} 句`, voiceOf(l)); }
+    save();
+  }
+  async dictLine(l, label, voice) {
+    this.foot.replaceChildren(); this.put(h('p', { class: 'kicker' }, label), h('p', { class: 'en big bones' }, E.skeleton(fill(l.en), this.tune.support)));
+    await this.say(l.en, { voice });
+    const r = await this.speakLine(l.en, { hint: starter(l.en), replay: true, voice, zh: l.zh });
+    this.m.dict.push(r.score); if (r.score < 0.7) this.m.bad.push({ en: fill(l.en) });
+  }
+  // 仲有時間：聽多幾段，做過嘅情境行先
+  async extra() {
+    const lv = E.levelOf(st.ability), seen = s => st.scenes[s.id]?.last ?? 1e9;
+    const pool = SCENES.filter(s => s !== this.scene && s.lv <= lv + 1).map(s => [s, Math.random()]).sort((a, b) => seen(a[0]) - seen(b[0]) || Math.abs(a[0].lv - lv) - Math.abs(b[0].lv - lv) || a[1] - b[1]);
+    for (const [s] of pool) {
+      if (this.left() < 60) break;
+      this.cast(s); await this.gist(s, `加時聽力 · ${s.title}`);
+      for (const l of s.d.slice().sort(() => Math.random() - 0.5).slice(0, 2)) if (this.left() > 25) await this.dictLine(l, `聽寫 · ${s.title}`, l.by === 'A' ? this.vA : this.vB);
+    }
+    this.cast(this.scene);
   }
 
   // ---- 3 跟讀 ----
@@ -253,8 +297,9 @@ export class Run {
   bubble(cls, text, zh) { const b = h('li', { class: cls }, h('div', {}, h('span', { class: 'en' }, text), zh ? h('small', {}, zh) : null)); this.chat.append(b); this.body.scrollTop = 1e5; return b; }
   async talk() {
     const s = this.scene, r1 = this.round;
-    await this.title(`對話 · 對手係 ${s.who}`, s.goal, r1 > 1 ? '今次提示少咗。講漏重點，佢會追問。' : '睇中文提示，用自己嘅字講。講漏重點，佢會追問。');
+    await this.title(`${this.typing ? '回覆' : '對話'} · 對手係 ${s.who}`, s.goal, this.typing ? '聽佢講，用自己嘅字打字回覆。漏咗重點，佢會追問。' : r1 > 1 ? '今次提示少咗。講漏重點，佢會追問。' : '睇中文提示，用自己嘅字講。講漏重點，佢會追問。');
     await this.pass(1);
+    if (this.typing) return this.extra();
     if (this.left() > 100) { await this.title('同一場，再嚟一次', '今次快啲，冇中文提示', '第二次講通常順好多，呢個就係流暢度。'); await this.pass(2); }
     if (!this.quick) for (const sec of [45, 30]) if (this.left() > sec * 0.7 && !(await this.mono(sec))) break;
     // 做得快、仲有時間：自由講，題目每日唔同
@@ -268,21 +313,22 @@ export class Run {
     const rate = this.rate + (no === 2 ? 0.06 : 0), wait = this.tune.answerMs - (no === 2 ? 2000 : 0), hard = no === 2 || this.round >= 3;
     for (const [i, turn] of turns.entries()) {
       if (no === 2 && this.left() < 15) break;
-      const pb = this.bubble('', hard ? '（聽）' : turn.p); await this.say(turn.p, { rate });
-      if (hard) pb.querySelector('.en').textContent = turn.p;
+      const veil = hard || this.typing, pb = this.bubble('', veil ? '（聽）' : turn.p); this.foot.replaceChildren(); await this.say(turn.p, { rate });
+      if (veil) pb.querySelector('.en').textContent = turn.p;
       const cue = h('div', { class: 'cuebar' }, hard ? h('button', { class: 'link', onclick: e => { cue.dataset.used = 1; e.target.replaceWith(turn.cue); } }, '要提示') : h('span', {}, h('small', {}, '你要講：'), turn.cue), !hard && this.tune.support === 2 ? h('small', { class: 'en' }, starter(turn.m)) : null);
       let said = '', miss = turn.pts, first = null, helped = false, tries = 0;
       while (tries < 2) {
         this.body.append(cue); this.body.scrollTop = 1e5;
-        const a = await this.ans({ maxWaitMs: Math.max(5000, wait), silenceMs: 1800 });
+        const a = await this.ans({ maxWaitMs: Math.max(5000, wait), silenceMs: 1800, skip: helped ? '睇答案' : '畀啲提示', replay: this.typing ? slow => S.speak(fill(tries ? miss[0].ask : turn.p), { voice: this.vA, rate: rate * (slow ? 0.75 : 1) }) : null });
         cue.remove();
         if (a.silent) {
           if (helped) break;
-          helped = true; this.bubble('', 'Take your time.'); await this.say('Take your time.');
+          helped = true; if (!this.typing) { this.bubble('', 'Take your time.'); await this.say('Take your time.'); }
           cue.append(h('small', { class: 'en' }, `開頭可以係：${starter(turn.m)}`)); continue;
         }
         if (a.latency != null && tries === 0) this.m.latency.push(a.latency);
-        this.bubble('b', a.text); said += ' ' + a.alts.join(' '); first ??= a.text;
+        const fx = a.mode === 'type' ? E.fixTypos(a.text, WORDS, fill(`${turn.m} ${turn.pts.map(p => p.kw).join(' ')}`)) : { text: '', fixed: [] };
+        this.bubble('b', a.text, fx.fixed.length ? `串法：${fx.fixed.join('、')}` : ''); said += ' ' + a.alts.join(' ') + ' ' + fx.text; first ??= a.text;
         miss = E.missingPoints(said, turn.pts, st.profile); tries++;
         if (!miss.length) break;
         if (tries < 2) { this.bubble('', miss[0].ask); await this.say(miss[0].ask, { rate }); }
@@ -307,7 +353,7 @@ export class Run {
   }
   // 一口氣講：同一內容，時間越嚟越短
   async mono(sec, free) {
-    if (st.prefs.input === 'type' || !S.canListen()) return false;
+    if (this.typing || st.prefs.input === 'type' || !S.canListen()) return false;
     const s = this.scene;
     this.put(h('p', { class: 'kicker' }, `${free ? '自由講' : '一口氣講'} · ${sec} 秒`), h('h2', {}, free ? free[0] : sec === 45 ? '將成件事由頭講一次俾朋友聽' : '再講一次，短啲快啲'), h('ul', { class: 'plain' }, ...(free ? free.slice(1) : s.r.map(r => r.cue)).map(x => h('li', {}, x))), h('p', { class: 'soft small' }, '唔使背，停咗就接住講。'));
     await this.btn('準備好');
@@ -324,7 +370,7 @@ export class Run {
     const t = today(), m = this.m, perf = E.dayPerf(m), avg = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
     const before = E.levelOf(st.ability), firstToday = !st.days[t]?.rated, mid = a => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)];
     setAbility(perf != null && firstToday ? E.adjustAbility(st.ability, perf) : st.ability, { perf: perf != null && firstToday ? [...st.perf, +perf.toFixed(3)].slice(-14) : st.perf, lastWasNew: this.isNew });
-    const p100 = a => (a.length ? Math.round(avg(a) * 100) : null), keep = Object.fromEntries(Object.entries({ talk: p100(m.talk), shadow: p100(m.shadow), listen: p100(m.listen) }).filter(x => x[1] != null));
+    const p100 = a => (a.length ? Math.round(avg(a) * 100) : null), keep = Object.fromEntries(Object.entries({ talk: p100(m.talk), shadow: p100(m.shadow), dict: p100(m.dict), listen: p100(m.listen) }).filter(x => x[1] != null));
     const lat = m.latency.length ? mid(m.latency) : null, wpm = m.wpm.length ? Math.max(...m.wpm) : null;
     this.minutes({ done: true, rated: true, ab: +st.ability.toFixed(2), ...keep, sc: [...new Set([...(st.days[t]?.sc || []), this.scene.id])].sort(), ...(perf != null ? { perf: +perf.toFixed(2) } : {}), ...(lat ? { lat } : {}), ...(wpm ? { wpm } : {}) });
     st.scenes[this.scene.id] = { round: this.round, last: t, score: +(avg(m.talk) ?? 0.5).toFixed(2) };
@@ -336,7 +382,7 @@ export class Run {
     const bad = [...new Map(m.bad.map(b => [b.en, b])).values()].slice(0, 3);
     this.put(h('div', { class: 'stack' },
       up ? h('div', { class: 'unlock' }, h('p', { class: 'kicker' }, '解鎖新能力'), h('h2', {}, `L${lv} ${E.LEVELS[lv].name}`), h('p', {}, `開始練：${E.LEVELS[lv].can}`)) : h('h2', {}, `做完喇，連續 ${s.n} 日`),
-      h('div', { class: 'stats' }, ...[['對話講中重點', pct(avg(m.talk))], ['跟讀', pct(avg(m.shadow))], ['反應', lat ? (lat / 1000).toFixed(1) + ' 秒' : '—']].map(([a, b]) => h('div', {}, h('span', { class: 'soft small' }, a), h('p', {}, h('b', { class: 'num' }, b))))),
+      h('div', { class: 'stats' }, ...(this.typing ? [['聽力', pct(avg(m.listen))], ['聽寫', pct(avg(m.dict))], ['回覆中重點', pct(avg(m.talk))]] : [['對話講中重點', pct(avg(m.talk))], ['跟讀', pct(avg(m.shadow))], ['反應', lat ? (lat / 1000).toFixed(1) + ' 秒' : '—']]).map(([a, b]) => h('div', {}, h('span', { class: 'soft small' }, a), h('p', {}, h('b', { class: 'num' }, b))))),
       h('p', { class: 'soft small' }, !firstToday ? '今日已經計過程度，今次當加操。' : lv < before ? `調低少少去 L${lv}，等你練返順先。` : perf == null ? '' : perf > 0.82 ? '做得順，聽日會難少少。' : perf < 0.68 ? '今日偏難，聽日會多啲提示、講慢啲。' : '難度啱啱好，保持。'),
       bad.length ? h('section', { class: 'card' }, h('b', {}, '聽日會再溫呢幾句'), h('ul', { class: 'list flat' }, ...bad.map(b => h('li', {}, h('div', { class: 'grow' }, h('p', { class: 'en' }, b.en), b.zh ? h('p', { class: 'soft small' }, b.zh) : null))))) : null,
       this.quick ? null : h('section', { class: 'card' }, h('b', {}, '今日有冇句嘢想講但講唔出？'), h('label', { for: 'wz' }, '中文'), zh, h('label', { for: 'we' }, '英文'), en, add)));
@@ -347,11 +393,12 @@ export class Run {
   }
 }
 
-// 弱點頁「即刻練」：只跑跟讀
+// 弱點頁「即刻練」：只跑跟讀；聽＋打字模式就跑聽寫
 export async function drill(lines, exit) {
   const r = new Run({ pick: { scene: SCENES[0], round: 1, isNew: false }, exit });
-  r.stages = ['shadow']; r.budget = { shadow: 4 }; r.total = 240; r.saved = true;
-  r.shadow = Run.prototype.shadow.bind(r, lines);
+  const k = r.typing ? 'dict' : 'shadow';
+  r.stages = [k]; r.budget = { [k]: 4 }; r.total = 240; r.saved = true;
+  r[k] = Run.prototype[k].bind(r, lines);
   r.snap = () => {};
   r.start();
 }

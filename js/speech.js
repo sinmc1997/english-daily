@@ -19,6 +19,15 @@ export function pickVoice(gender, preferName) {
   listVoices();
   return voices.find(v => v.name === preferName) || voices.find(v => (gender === 'f' ? FEMALE : MALE).test(v.name)) || voices[0] || null;
 }
+// 兩個人對話一定要分得開：部機得一把聲就調高低音
+export function pickPair(womanFirst, preferName) {
+  const a = pickVoice(womanFirst ? 'f' : 'm', preferName); let b = pickVoice(womanFirst ? 'm' : 'f');
+  if (a === b) b = voices.find(v => v !== a && v.lang === a?.lang) || voices.find(v => v !== a) || { base: a, pitch: womanFirst ? 0.65 : 1.4 };
+  return [a, b];
+}
+// 房號讀 eight oh six，串字逐個字母讀
+const spoken = t => t.replace(/\broom (\d)0(\d)\b/gi, (_, a, b) => `room ${NUM[a]} oh ${NUM[b]}`).replace(/\b(?:[A-Z]-){2,}[A-Z]\b/g, x => x.split('-').join(', '));
+const NUM = ['oh', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 
 export function stopSpeaking() { synth?.cancel(); }
 
@@ -27,8 +36,8 @@ export function speak(text, { rate = 1, voice = null, onWord } = {}) {
   return new Promise(res => {
     if (!synth || !text) return res(false);
     synth.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = voice?.lang || 'en-GB'; if (voice) u.voice = voice; u.rate = rate;
+    const u = new SpeechSynthesisUtterance(onWord ? text : spoken(text)), v = voice && 'base' in voice ? voice.base : voice;
+    u.lang = v?.lang?.replace('_', '-') || 'en-GB'; if (v) u.voice = v; u.rate = rate; u.pitch = voice?.pitch || 1;
     let done = false;
     const end = ok => { if (!done) { done = true; clearTimeout(t); res(ok); } };
     const t = setTimeout(() => { synth.cancel(); end(false); }, 2500 + (text.split(/\s+/).length / (1.7 * rate)) * 1000 * 1.6);

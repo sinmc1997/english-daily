@@ -37,7 +37,7 @@ T Would you tell your own child to do your job? | 講心底話，有轉折 | hon
 
 # l6-turning-point | 6 | social | 人生轉捩點 | 講一個有感受、有反思嘅故事 | Emma | 熟咗嘅朋友
 D A: Was there a moment that changed the way you think? | 有冇一刻改變咗你諗嘢嘅方式？
-D B: There was. I failed an exam I'd always taken for granted. | 有，我考衫咗一個我一直以為實過嘅試。
+D B: There was. I failed an exam I'd always taken for granted. | 有，我考肥咗一個我一直以為實過嘅試。
 D A: That must have been hard. | 嗰陣一定好難受。
 D B: It was. But if I hadn't failed, I wouldn't have found this career. | 係，但如果我冇肥佬，就唔會搵到呢行。
 D A: So you're glad it happened? | 所以你慶幸發生咗？

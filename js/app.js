@@ -1,9 +1,9 @@
 import * as E from './engine.js';
 import * as S from './speech.js';
-import { SCENES, PLACEMENT, THEMES, PAINS, GOALS } from './content.js';
+import { SCENES, PLACEMENT, THEMES, PAINS, GOALS, WORDS } from './content.js';
 import { st, save, reset, exportText, importText, putCard, dropCard, setAbility, setSession, watchTabs } from './store.js';
 import * as Sync from './sync.js';
-import { Run, drill } from './session.js';
+import { Run, drill, answer, modeOf } from './session.js';
 import { h, mount, toast, icon, chips } from './ui.js';
 
 const today = () => E.dayNo();
@@ -67,12 +67,15 @@ function home() {
       h('button', { class: 'btn main big', onclick: () => (ses ? new Run({ resume: ses, pick, exit: () => go('today') }).start() : start(false)) }, ses ? `繼續，剩 ${left} 分鐘` : day?.done ? '再做 20 分鐘' : '開始 20 分鐘'),
       ses ? h('button', { class: 'btn onhero', onclick: () => { setSession(null); save(); go('today'); } }, '由頭嚟過')
         : h('button', { class: 'btn onhero', onclick: () => start(true) }, '今日好趕，做 5 分鐘')),
+    h('section', { class: 'card' }, h('b', {}, '點樣練'), chips(MODES, modeOf(), v => { st.profile = { ...st.profile, mode: v, at: Date.now() }; setSession(null); save(); go('today'); }), h('p', { class: 'soft small' }, modeOf() === 'type' ? '唔使開口：聽對話、聽寫、打字回覆。' : '有跟讀同開口對話，要用咪。')),
     weekDots(),
     s.freeze ? h('p', { class: 'soft small' }, `有 ${s.freeze} 張補假：漏一日都唔會斷連續。`) : null,
     h('section', { class: 'card' }, h('div', { class: 'row between' }, h('b', {}, `L${lv} ${E.LEVELS[lv].name}`), h('span', { class: 'soft' }, lv < 6 ? `去 L${lv + 1} ${Math.floor((st.ability - lv) * 100)}%` : '最高級')),
       h('div', { class: 'bar' }, h('i', { style: `width:${Math.round((st.ability - lv) * 100)}%` })), h('p', { class: 'soft small' }, `呢級做到：${E.LEVELS[lv].can}`)),
     syncLine());
 }
+
+const MODES = [['type', '聽＋打字'], ['speak', '加埋開口講']];
 
 // ---------- 語塊庫 ----------
 let bankFilter = 'all';
@@ -100,12 +103,12 @@ function weak() {
   const sound = all.filter(w => w.kind !== 'point'), points = all.filter(w => w.kind === 'point');
   const byKind = Object.keys(E.MISS_KIND).map(k => [k, sound.filter(w => w.kind === k)]).filter(x => x[1].length).sort((a, b) => b[1].reduce((n, w) => n + w.n, 0) - a[1].reduce((n, w) => n + w.n, 0));
   return h('div', { class: 'stack' }, h('h1', {}, '弱點'),
-    h('p', { class: 'soft' }, '跟讀同對話自動記低。之後講得返啱，就會自動消失。'),
-    !all.length ? h('p', { class: 'empty' }, '未有紀錄。做一課之後，呢度會話你知邊啲音同邊啲重點成日甩。') : null,
-    ...byKind.map(([k, ws]) => h('section', { class: 'card' }, h('b', {}, E.MISS_KIND[k].name), h('p', { class: 'soft small' }, E.MISS_KIND[k].tip),
-      h('div', { class: 'words' }, ...ws.slice(0, 12).map(w => h('span', { class: 'word' }, w.w, w.heard ? h('small', {}, `聽到 ${w.heard}`) : null, h('small', {}, `${w.n} 次`)))),
+    h('p', { class: 'soft' }, '做課嗰陣自動記低。之後做得返啱，就會自動消失。'),
+    !all.length ? h('p', { class: 'empty' }, '未有紀錄。做一課之後，呢度會話你知成日漏咗啲乜。') : null,
+    ...byKind.map(([k, ws]) => h('section', { class: 'card' }, h('b', {}, (modeOf() === 'type' && E.MISS_KIND[k].hearName) || E.MISS_KIND[k].name), h('p', { class: 'soft small' }, (modeOf() === 'type' && E.MISS_KIND[k].hear) || E.MISS_KIND[k].tip),
+      h('div', { class: 'words' }, ...ws.slice(0, 12).map(w => h('span', { class: 'word' }, w.w, w.heard ? h('small', {}, `${modeOf() === 'type' ? '你打' : '聽到'} ${w.heard}`) : null, h('small', {}, `${w.n} 次`)))),
       h('button', { class: 'btn', onclick: () => drill([...new Set(ws.map(w => w.ex))].slice(0, 5), () => go('weak')) }, '即刻練'))),
-    points.length ? h('section', { class: 'card' }, h('b', {}, '對話入面講漏咗嘅重點'), h('ul', { class: 'list flat' }, ...points.slice(0, 15).map(w => h('li', {}, h('div', { class: 'grow' }, h('p', {}, w.w), h('p', { class: 'en soft' }, w.ex)))))) : null);
+    points.length ? h('section', { class: 'card' }, h('b', {}, '對話入面漏咗嘅重點'), h('ul', { class: 'list flat' }, ...points.slice(0, 15).map(w => h('li', {}, h('div', { class: 'grow' }, h('p', {}, w.w), h('p', { class: 'en soft' }, w.ex)))))) : null);
 }
 
 // ---------- 進度 ----------
@@ -133,7 +136,7 @@ function dayDetail(d) {
   const x = st.days[d];
   if (!x) return h('div', { class: 'detail' }, h('b', {}, `${dayName(d)}（${WD[dateOf(d).getUTCDay()]}）`), h('p', { class: 'soft small' }, '呢日冇練。'));
   const by = {}; for (const [k, v] of Object.entries(x.by || {})) if (k !== 'old') by[devName(k)] = (by[devName(k)] || 0) + v;
-  const facts = [['對話講中重點', x.talk != null && x.talk + '%'], ['跟讀', x.shadow != null && x.shadow + '%'], ['聽', x.listen != null && x.listen + '%'], ['反應', sec(x) && sec(x) + ' 秒'], ['一口氣講', x.wpm && x.wpm + ' 字／分鐘'], ['程度', x.ab && 'L' + x.ab.toFixed(1)]].filter(f => f[1]);
+  const facts = [['對話中重點', x.talk != null && x.talk + '%'], ['聽寫', x.dict != null && x.dict + '%'], ['跟讀', x.shadow != null && x.shadow + '%'], ['聽', x.listen != null && x.listen + '%'], ['反應', sec(x) && sec(x) + ' 秒'], ['一口氣講', x.wpm && x.wpm + ' 字／分鐘'], ['程度', x.ab && 'L' + x.ab.toFixed(1)]].filter(f => f[1]);
   return h('div', { class: 'detail' }, h('div', { class: 'row between' }, h('b', {}, `${dayName(d)}（${WD[dateOf(d).getUTCDay()]}）`), h('span', {}, `${mins(x)} 分鐘`)),
     x.sc?.length ? h('p', {}, x.sc.map(sceneName).filter(Boolean).join('、')) : null,
     facts.length ? h('dl', {}, ...facts.map(([a, b]) => h('div', {}, h('dt', {}, a), h('dd', {}, b)))) : h('p', { class: 'soft small' }, '未做完成課，所以冇分數。'),
@@ -163,8 +166,8 @@ function log(ds) {
   const rows = ds.slice().reverse(), show = logMore ? rows : rows.slice(0, 10), c = v => h('td', {}, v == null || v === false ? '—' : String(v));
   if (!rows.length) return null;
   return h('section', { class: 'card' }, h('b', {}, '每日紀錄'), h('div', { class: 'scroll', tabindex: 0, role: 'region', 'aria-label': '每日紀錄表' }, h('table', {},
-    h('thead', {}, h('tr', {}, ...['日期', '分鐘', '對話', '跟讀', '反應（秒）', '字／分', '程度'].map(x => h('th', { scope: 'col' }, x)))),
-    h('tbody', {}, ...show.map(([d, x]) => h('tr', {}, h('th', { scope: 'row' }, `${dateOf(d).getUTCMonth() + 1}/${dateOf(d).getUTCDate()}`), c(mins(x)), c(x.talk != null && x.talk + '%'), c(x.shadow != null && x.shadow + '%'), c(sec(x)), c(x.wpm), c(x.ab && 'L' + x.ab.toFixed(1))))))),
+    h('thead', {}, h('tr', {}, ...['日期', '分鐘', '聽', '聽寫', '對話', '跟讀', '反應（秒）', '字／分', '程度'].map(x => h('th', { scope: 'col' }, x)))),
+    h('tbody', {}, ...show.map(([d, x]) => h('tr', {}, h('th', { scope: 'row' }, `${dateOf(d).getUTCMonth() + 1}/${dateOf(d).getUTCDate()}`), c(mins(x)), c(x.listen != null && x.listen + '%'), c(x.dict != null && x.dict + '%'), c(x.talk != null && x.talk + '%'), c(x.shadow != null && x.shadow + '%'), c(sec(x)), c(x.wpm), c(x.ab && 'L' + x.ab.toFixed(1))))))),
     rows.length > 10 ? h('button', { class: 'btn', onclick: e => { logMore = !logMore; e.target.closest('section').replaceWith(log(ds)); } }, logMore ? '收埋' : `睇晒 ${rows.length} 日`) : null);
 }
 function progress() {
@@ -176,9 +179,10 @@ function progress() {
     h('div', { class: 'stats four' }, ...[['累積', sum(-1, t), '分鐘'], ['連續', s.n, `日，最長 ${s.best}`], ['已掌握', got, '句'], ['練過情境', Object.keys(st.scenes).length, `／${SCENES.length}`]].map(([a, b, c]) => h('div', {}, h('span', { class: 'soft small' }, a), h('p', {}, h('b', { class: 'num' }, b), ' ', c)))),
     h('p', {}, `最近七日練咗 ${wk} 分鐘`, prev ? `，比之前七日${wk === prev ? '一樣' : wk > prev ? `多 ${wk - prev} 分鐘` : `少 ${prev - wk} 分鐘`}。` : '。'),
     calendar(),
-    trend('反應時間', '秒', series(x => x.lat && +(x.lat / 1000).toFixed(1)), '越短越好：對方講完，到你開口。'),
-    trend('對話講中重點', '%', series(x => x.talk), '難度會跟你升，所以保持喺 70 至 85% 就啱。'),
-    trend('一口氣講嘅速度', '字／分鐘', series(x => x.wpm), '平時傾偈大約 120–150。'),
+    ...[['聽力', '%', series(x => x.listen), '答啱幾多條聽力題。'], ['聽寫', '%', series(x => x.dict), '每句打啱幾多個字。'],
+      ['對話中重點', '%', series(x => x.talk), '難度會跟你升，所以保持喺 70 至 85% 就啱。'],
+      ['反應時間', '秒', series(x => x.lat && +(x.lat / 1000).toFixed(1)), '越短越好：對方講完，到你開口。'],
+      ['一口氣講嘅速度', '字／分鐘', series(x => x.wpm), '平時傾偈大約 120–150。']].filter((x, i) => x[2].length || (i < 3 && modeOf() === 'type')).map(x => trend(...x)),
     trend('程度', '級', series(x => x.ab && +x.ab.toFixed(1), 90), '最高係 6 級，每日最多升 0.1 左右。'),
     log(ds),
     h('section', { class: 'card' }, h('b', {}, '能力階梯'), h('ol', { class: 'ladder' }, ...E.LEVELS.slice(1).map((L, i) => h('li', { class: i + 1 < lv ? 'past' : i + 1 === lv ? 'here' : '' }, h('span', { class: 'lv' }, `L${i + 1}`), h('div', {}, h('b', {}, L.name), i + 1 === lv ? h('span', { class: 'tag' }, '而家') : null, h('p', { class: 'soft small' }, L.can)))))),
@@ -214,18 +218,19 @@ function syncCard() {
 // ---------- 設定 ----------
 const JOBS = [['BIM modeller', 'BIM 模型師'], ['designer', '設計師'], ['engineer', '工程師'], ['site supervisor', '地盤管工'], ['office worker', '文職'], ['salesperson', '銷售'], ['student', '學生']];
 function profileForm(p, onSave, label) {
-  const f = { name: p.name || '', job: p.job || JOBS[0][0], themes: [...(p.themes || [])], pains: [...(p.pains || [])], goal: p.goal ?? null };
+  const f = { name: p.name || '', job: p.job || JOBS[0][0], themes: [...(p.themes || [])], pains: [...(p.pains || [])], goal: p.goal ?? null, mode: p.mode || 'type' };
   const name = h('input', { id: 'pn', value: f.name, placeholder: '例如 Kit', maxlength: 20, lang: 'en' }), jobs = JOBS.some(j => j[0] === f.job) ? JOBS : [[f.job, f.job], ...JOBS];
   return h('div', { class: 'stack' },
     h('div', {}, h('label', { for: 'pn' }, '英文名'), name),
     h('div', {}, h('p', { class: 'lab' }, '職業'), chips(jobs, f.job, v => { f.job = v; })),
-    h('div', {}, h('p', { class: 'lab' }, '最想講得掂嘅場面'), chips(Object.entries(THEMES), f.themes, v => { f.themes = v; }, true)),
+    h('div', {}, h('p', { class: 'lab' }, '點樣練'), chips(MODES, f.mode, v => { f.mode = v; })),
+    h('div', {}, h('p', { class: 'lab' }, '最想應付到嘅場面'), chips(Object.entries(THEMES), f.themes, v => { f.themes = v; }, true)),
     h('div', {}, h('p', { class: 'lab' }, '而家最煩係乜（會改變每日時間分配）'), chips(Object.entries(PAINS), f.pains, v => { f.pains = v; }, true)),
     h('div', {}, h('p', { class: 'lab' }, '最想做到'), chips(GOALS.map((g, i) => [i, g]), f.goal, v => { f.goal = v; })),
     h('button', { class: 'btn main', onclick: () => {
       if (/[^\x20-\x7e]/.test(name.value)) return toast('英文名請用英文字母');
       const themes = f.themes.slice(); if (f.goal != null && !themes.includes(GOAL_THEME[f.goal])) themes.push(GOAL_THEME[f.goal]);
-      onSave({ name: name.value.trim() || 'Kit', job: f.job, themes, pains: f.pains, goal: f.goal, at: Date.now() });
+      onSave({ name: name.value.trim() || 'Kit', job: f.job, themes, pains: f.pains, goal: f.goal, mode: f.mode, at: Date.now() });
     } }, label));
 }
 function settings() {
@@ -253,7 +258,7 @@ function settings() {
 
 // ---------- 第一次使用 ----------
 function onboarding() {
-  mount(h('main', { class: 'page narrow stack' }, h('p', { class: 'brand' }, '每日英語'), h('h1', {}, '每日 20 分鐘，練到開口就講到'),
+  mount(h('main', { class: 'page narrow stack' }, h('p', { class: 'brand' }, '每日英語'), h('h1', {}, '每日 20 分鐘，聽得明，答得出'),
     h('p', { class: 'soft' }, '答幾條，之後做大約五分鐘嘅小測試，就知由邊度開始。'),
     h('details', { id: 'join', class: 'card' }, h('summary', {}, '另一部機已經用緊？打密碼就接返'), passBox(true, () => (st.profile ? go('today') : toast('已開同步，但未有資料，照填就得')))),
     profileForm({}, p => { st.profile = p; save(); placement(a => { setAbility(a, { topLevel: E.levelOf(a) }); save(); placed(a); }); }, '下一步：測程度')));
@@ -279,8 +284,8 @@ function placement(done) {
       return;
     }
     const box = h('div', {});
-    mount(h('main', { class: 'page narrow stack' }, ...head, h('h2', {}, '用英文講出嚟'), h('p', { class: 'cue' }, x.zh), h('p', { class: 'soft small' }, '文法唔啱唔緊要，講到重點就得。'), box, h('button', { class: 'link', onclick: () => rec(false) }, '唔識講')));
-    import('./session.js').then(m => m.answer(box, { auto: false, maxWaitMs: 15000, silenceMs: 2500 })).then(r => rec(!E.missingPoints(r.alts.join(' '), x.kw.map(kw => ({ kw })), st.profile).length));
+    mount(h('main', { class: 'page narrow stack' }, ...head, h('h2', {}, modeOf() === 'type' ? '用英文打出嚟' : '用英文講出嚟'), h('p', { class: 'cue' }, x.zh), h('p', { class: 'soft small' }, '文法唔啱唔緊要，有重點就得。'), box, h('button', { class: 'link', onclick: () => rec(false) }, '唔識')));
+    answer(box, { auto: false, maxWaitMs: 15000, silenceMs: 2500, skip: null }).then(r => rec(!E.missingPoints(`${r.alts.join(' ')} ${r.mode === 'type' ? E.fixTypos(r.text, WORDS, `${x.m} ${x.kw.join(' ')}`).text : ''}`, x.kw.map(kw => ({ kw })), st.profile).length));
   };
   next();
 }

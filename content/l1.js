@@ -61,7 +61,7 @@ D A: Nice! Where did you go? | 正喎！去咗邊？
 D B: Lion Rock. The view was great. How about you? | 獅子山，風景好靚。你呢？
 D A: I just stayed home and watched films. | 我淨係留喺屋企睇戲。
 D B: That sounds relaxing. | 聽落好舒服喎。
-Q 邊個去咗行山？ | 男仔（答問題嗰個） | 女仔（問問題嗰個） | 兩個一齊去
+Q 佢哋週末做咗咩？ | 一個去行山，一個留喺屋企睇戲 | 兩個一齊去行山 | 兩個都留喺屋企
 C How was your weekend? | 週末過成點？ | Hi Tom, how was your weekend? | Tom，週末過成點？
 C I just stayed home. | 我淨係留喺屋企 | It rained, so I just stayed home. | 落雨，所以我淨係留喺屋企。
 C How about you? | 你呢？ | I'm fine. How about you? | 我幾好，你呢？
