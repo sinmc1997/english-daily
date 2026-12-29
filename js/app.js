@@ -188,18 +188,26 @@ function progress() {
 
 // ---------- 同步設定 ----------
 const busy = async (b, f) => { b.disabled = true; try { await f(); } catch (e) { toast(e.message); } finally { b.disabled = false; } };
+// 配對唔到：原因留喺畫面，唔好彈一下就走
+const problem = msg => h('div', { class: 'problem' }, h('b', {}, '未開到同步'), h('p', {}, msg), /GitHub/.test(msg) ? h('a', { href: Sync.KEY_LIST, target: '_blank', rel: 'noopener' }, '開 GitHub 睇我嘅鎖匙') : null, /Update$/.test(msg) ? h('p', { class: 'small' }, '改完返嚟再撳「開同步」就得，唔使換鎖匙。') : null);
 function keyBox(label, done) {
   const inp = h('input', { type: 'password', id: 'key', autocomplete: 'off', spellcheck: 'false', placeholder: 'github_pat_…' });
-  return h('div', {}, h('label', { for: 'key' }, label), h('div', { class: 'row' }, h('div', { class: 'grow' }, inp), h('button', { class: 'btn main', onclick: e => busy(e.currentTarget, async () => { await Sync.pair(inp.value); done(); }) }, '開同步')));
+  const err = h('div', { role: 'alert' });
+  const go = async e => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = '試緊…'; err.replaceChildren();
+    try { await Sync.pair(inp.value); done(); } catch (x) { if (Sync.paired()) done(); else err.replaceChildren(problem(x.message)); } finally { b.disabled = false; b.textContent = '開同步'; }
+  };
+  return h('div', { class: 'stack' }, h('div', {}, h('label', { for: 'key' }, label), h('div', { class: 'row' }, h('div', { class: 'grow' }, inp), h('button', { class: 'btn main', onclick: go }, '開同步'))), err);
 }
 function syncCard() {
   const box = h('section', { class: 'card stack' });
   const draw = () => {
     if (!Sync.paired()) return box.replaceChildren(h('b', {}, '手機同電腦自動同步'), h('p', { class: 'soft small' }, '紀錄放喺你自己 GitHub 嘅私人資料庫，免費。整一次鎖匙，之後兩邊自動同步。'),
       h('ol', { class: 'steps' },
-        h('li', {}, h('a', { href: Sync.KEY_PAGE, target: '_blank', rel: 'noopener' }, '開 GitHub 整鎖匙'), '，大部分已經幫你填好。'),
-        h('li', {}, 'Repository access 揀 ', h('b', {}, 'Only select repositories'), '，再揀 ', h('b', {}, 'english-daily-data'), '。'),
-        h('li', {}, '拉到底撳 Generate token，複製條 github_pat_ 開頭嘅字，貼喺下面。')),
+        h('li', {}, h('a', { href: Sync.KEY_PAGE, target: '_blank', rel: 'noopener' }, '開 GitHub 整鎖匙'), '，要用 ', h('b', {}, Sync.REPO.split('/')[0]), ' 登入。'),
+        h('li', {}, 'Repository access 原本唔啱，要改做 ', h('b', {}, 'Only select repositories'), '，再喺下面個選單揀 ', h('b', {}, 'english-daily-data'), '。'),
+        h('li', {}, '睇下 Permissions 有冇 ', h('b', {}, 'Contents：Read and write'), '。冇就撳 Add permissions 加返。'),
+        h('li', {}, '拉到底撳 Generate token，用佢旁邊個複製掣，將 github_pat_ 開頭成串字貼喺下面。')),
       keyBox('鎖匙', () => { toast('已開同步'); draw(); }), h('p', { class: 'soft small' }, '另一部機已經開咗？喺嗰部機撳「配對另一部機」就得，唔使再整。'));
     const line = h('p', { 'aria-live': 'polite' }), show = () => { line.textContent = syncText(); line.classList.toggle('no2', Sync.status.state === 'error'); }, qr = h('div', { class: 'center stack' });
     show(); const off = Sync.watch(() => (line.isConnected ? show() : off()));
@@ -293,8 +301,8 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.ser
 async function joinBy(hash) {
   history.replaceState(null, '', location.pathname);
   mount(h('main', { class: 'page narrow stack center' }, h('h1', {}, '配對緊…'), h('p', { class: 'soft' }, '攞緊你嘅紀錄。')));
-  try { await Sync.pair(hash); toast('配對好，之後自動同步'); } catch (e) { toast(e.message); }
-  go('today');
+  try { await Sync.pair(hash); toast('配對好，之後自動同步'); go('today'); }
+  catch (e) { mount(h('main', { class: 'page narrow stack' }, h('h1', {}, '配對唔到'), problem(e.message), h('button', { class: 'btn main', onclick: () => go('today') }, '返去網站'))); }
 }
 Sync.whenPulled(refresh); watchTabs(refresh); Sync.startSync();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });

@@ -3,7 +3,8 @@ import { makeApi, syncWith, SyncError } from './cloud.js';
 import { shared, mergeIn, onSave, DEVICE } from './store.js';
 
 export const REPO = 'sinmc1997/english-daily-data', SITE = 'https://sinmc1997.github.io/english-daily/';
-export const KEY_PAGE = 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({ name: 'english-daily sync', description: 'english-daily records only', expires_in: 'none', contents: 'write' });
+export const KEY_PAGE = 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({ target_name: REPO.split('/')[0], name: 'english-daily sync', description: 'english-daily records only', expires_in: 'none', contents: 'write' });
+export const KEY_LIST = 'https://github.com/settings/personal-access-tokens';
 const KEY = 'english-daily.sync';
 let cfg = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; } })();
 let timer = null, due = Infinity, running = null, again = false, fails = 0, onPulled = null;
@@ -46,11 +47,16 @@ export function syncNow() {
 }
 // 驗到條鎖匙開到先存低
 export async function pair(text) {
-  const token = cleanKey(text); if (!token) throw new Error('唔係啱嘅鎖匙，應該係 github_pat_ 開頭');
+  const token = cleanKey(text), raw = (text || '').trim();
+  if (!token) throw new Error(!raw ? '未貼鎖匙' : raw.startsWith('github_pat_') ? '條鎖匙唔完整：github_pat_ 後面仲有一長串字，要撳 GitHub 嗰個複製掣，成串貼入嚟' : /^gh[a-z]_/.test(raw) ? '呢條係舊款鎖匙（classic），要用上面條連結整嗰款' : '唔係啱嘅鎖匙，應該係 github_pat_ 開頭嘅一長串字');
   await api(token).check();
-  cfg = { token, at: 0 }; keep(); fails = 0; set('wait');
+  const old = cfg, using = cfg = { token, at: 0 }; keep(); fails = 0; set('wait');
   if (running) await running;
-  if (!await syncNow()) throw new Error(status.msg || '同步未成功');
+  if (!await syncNow() && cfg === using) {
+    const msg = status.msg || '同步未成功';
+    if (!using.at && status.state === 'error' && fails === 0) { if (old) { cfg = old; keep(); set('wait'); requestSync(0); } else unpair(); } // 條鎖匙用唔到就唔好留低
+    throw new Error(msg);
+  }
 }
 export function unpair() { cfg = null; clearTimeout(timer); due = Infinity; try { localStorage.removeItem(KEY); } catch { /* 冇得刪 */ } status.at = 0; set('off'); }
 
