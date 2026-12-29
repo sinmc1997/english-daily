@@ -172,7 +172,7 @@ function placement(done) {
     }
     const box = h('div', {});
     mount(h('main', { class: 'page narrow stack' }, ...head, h('h2', {}, '用英文講出嚟'), h('p', { class: 'cue' }, x.zh), h('p', { class: 'soft small' }, '文法唔啱唔緊要，講到重點就得。'), box, h('button', { class: 'link', onclick: () => rec(false) }, '唔識講')));
-    import('./session.js').then(m => m.answer(box, { auto: false, maxWaitMs: 15000, silenceMs: 2500 })).then(r => rec(!E.missingPoints(r.text, x.kw.map(kw => ({ kw })), st.profile).length));
+    import('./session.js').then(m => m.answer(box, { auto: false, maxWaitMs: 15000, silenceMs: 2500 })).then(r => rec(!E.missingPoints(r.alts.join(' '), x.kw.map(kw => ({ kw })), st.profile).length));
   };
   next();
 }

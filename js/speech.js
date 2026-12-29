@@ -48,29 +48,37 @@ export function listen({ maxWaitMs = 12000, silenceMs = 1600, maxMs = 30000, onT
   if (!R) return { promise: Promise.resolve({ alts: [], text: '', error: 'unsupported' }), stop() {} };
   const r = new R();
   r.lang = 'en-GB'; r.interimResults = true; r.maxAlternatives = 3; r.continuous = !mobile;
-  let seen = '', t0 = now(), first = null, last = null, error = null, final = [], interim = '', ended = false, quiet, wait, cap, hard;
+  let base = [], stopped = false, begun = false, seen = '', t0 = now(), first = null, last = null, error = null, final = [], interim = '', ended = false, quiet, wait, cap, hard;
   let finish;
   const promise = new Promise(res => { finish = res; });
-  const stop = () => { try { r.stop(); } catch { /* 已經停咗 */ } clearTimeout(hard); hard = setTimeout(end, 1500); };
+  const stop = () => { stopped = true; try { r.stop(); } catch { /* 已經停咗 */ } clearTimeout(hard); hard = setTimeout(end, 1500); };
   const heard = () => { if (first == null) { first = now(); clearTimeout(wait); onSpeech?.(); } last = now(); clearTimeout(quiet); quiet = setTimeout(stop, silenceMs); };
   function end() {
     if (ended) return; ended = true;
     [quiet, wait, cap, hard].forEach(clearTimeout);
-    const join = k => [...final.map(x => x[k] || x[0]), interim].join(' ').replace(/\s+/g, ' ').trim();
+    const join = k => [...base.map(x => x[k] || x[0]), ...final.map(x => x[k] || x[0]), interim].join(' ').replace(/\s+/g, ' ').trim();
     const alts = [...new Set([join(0), join(1), join(2)])].filter(Boolean);
     finish({ alts, text: alts[0] || '', latency: first == null ? null : Math.round(first - t0), dur: first == null ? 0 : Math.max(400, last - first), error: alts.length ? null : (error || 'no-speech') });
   }
-  r.onstart = () => { t0 = now(); wait = setTimeout(stop, maxWaitMs); cap = setTimeout(stop, maxMs); };
+  r.onstart = () => { if (begun) { quiet = setTimeout(stop, silenceMs); return; } begun = true; t0 = now(); wait = setTimeout(stop, maxWaitMs); cap = setTimeout(stop, maxMs); };
   r.onresult = e => {
     final = []; interim = '';
     for (const x of e.results) { if (x.isFinal) final.push([...x].map(a => a.transcript)); else interim += ' ' + x[0].transcript; }
     // Edge 靜音時會交空白結果，唔可以當有人開口；同一段字重複送嚟亦唔當新聲
     const got = [...final.map(x => x[0]), interim].join(' ').trim();
     if (got && got !== seen) { seen = got; heard(); }
-    onText?.([...final.map(x => x[0]), interim].join(' ').trim());
+    onText?.([...base.map(x => x[0]), ...final.map(x => x[0]), interim].join(' ').trim());
   };
   r.onerror = e => { error = { 'not-allowed': 'denied', 'service-not-allowed': 'denied', 'audio-capture': 'nomic', network: 'network' }[e.error] || e.error; };
-  r.onend = end;
+  // 手機一停頓就會自己收線：未夠靜就接住收，唔好食咗第二句
+  r.onend = () => {
+    if (mobile && !stopped && !ended && seen) {
+      if (interim.trim()) final.push([interim.trim()]);
+      base.push(...final); final = []; interim = ''; seen = ''; clearTimeout(quiet);
+      try { r.start(); return; } catch { /* 接唔到就用已經收到嘅 */ }
+    }
+    end();
+  };
   try { r.start(); } catch { error = 'busy'; end(); }
   return { promise, stop };
 }

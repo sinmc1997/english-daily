@@ -280,7 +280,7 @@ export class Run {
           cue.append(h('small', { class: 'en' }, `開頭可以係：${starter(turn.m)}`)); continue;
         }
         if (a.latency != null && tries === 0) this.m.latency.push(a.latency);
-        this.bubble('b', a.text); said += ' ' + a.text; first ??= a.text;
+        this.bubble('b', a.text); said += ' ' + a.alts.join(' '); first ??= a.text;
         miss = E.missingPoints(said, turn.pts, st.profile); tries++;
         if (!miss.length) break;
         if (tries < 2) { this.bubble('', miss[0].ask); await this.say(miss[0].ask, { rate }); }
